@@ -34,32 +34,32 @@ import java.util.Set;
 /**
  * An unlocked Unified Vault Format vault.
  *
- * @implNote Recipient algorithms, the password recipient's Argon2 parameters and the recovery key's public JWK live in the payload's {@code recipientDetails} ({@link UvfSeeds}); this class
+ * @implNote Recipient algorithms, the password recipient's Argon2 parameters and the recovery key's public JWK live in the payload's {@code recipientDetails} ({@link UvfPayload}); this class
  * only holds the key material. {@link #serializeConfig()} returns the cached serialization while nothing changed; {@code rotationRequired} is set by every setter and cleared by
  * {@link #addSeed()}, the recipients given at creation need no rotation because the initial seed is fresh.
  */
 public final class UvfVault extends AbstractUnlockedVault implements UvfUnlockedVault {
 
-	private final UvfSeeds seeds;
+	private final UvfPayload payload;
 	private final JWEHeader protectedHeader; // as read or created; its vendor-specific parameters are replaced by vendorHeaderParams when serializing
 	private final SecureRandom csprng;
 	private final SecureRandom random;
 	private final UvfContentCodec codec;
 	private final UvfNames names;
 	private final NameShortener nameShortener;
-	private final UvfVendorMap vendorPayloadMembers; // live view of the seeds' vendor members
+	private final UvfVendorMap vendorPayloadMembers; // live view of the payload's vendor members
 	private final UvfVendorMap vendorHeaderParams;
 	private @Nullable OctetSequenceKey keyEncryptionKey; // password-derived or member key, null after recovery until set
 	private @Nullable ECKey recoveryKey; // public key, plus the private part if set as key pair or recovered with it
 	private byte @Nullable [] serialized; // the last serialization (or the file the vault was unlocked from) while nothing changed, else null
 	private boolean rotationRequired = false; // a recipient was replaced and no seed added since
 
-	UvfVault(UvfSeeds seeds, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng) {
-		this(seeds, protectedHeader, serialized, keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
+	UvfVault(UvfPayload payload, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng) {
+		this(payload, protectedHeader, serialized, keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
 	}
 
 	/**
-	 * @param seeds The decrypted payload
+	 * @param payload The decrypted payload
 	 * @param protectedHeader The protected header to serialize with
 	 * @param serialized The file this vault was unlocked from, or {@code null} for a new vault (whose initial seed counts as freshly added)
 	 * @param keyEncryptionKey The key encryption key, {@code null} after recovery
@@ -67,19 +67,19 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	 * @param csprng A cryptographically secure random number generator
 	 * @param random The random number generator for nonces and directory ids (visible for testing)
 	 */
-	UvfVault(UvfSeeds seeds, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng, SecureRandom random) {
+	UvfVault(UvfPayload payload, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng, SecureRandom random) {
 		super(UvfContentCodec.LAYOUT);
-		this.seeds = seeds;
+		this.payload = payload;
 		this.protectedHeader = protectedHeader;
 		this.serialized = serialized == null ? null : serialized.clone();
 		this.keyEncryptionKey = keyEncryptionKey;
 		this.recoveryKey = recoveryKey;
 		this.csprng = csprng;
 		this.random = random;
-		this.codec = new UvfContentCodec(seeds, random);
-		this.names = new UvfNames(seeds);
-		this.nameShortener = new UvfNameShortener(seeds.nameShorteningThreshold());
-		this.vendorPayloadMembers = new VendorMap(seeds.vendorMembers(), this::beforeConfigChange);
+		this.codec = new UvfContentCodec(payload, random);
+		this.names = new UvfNames(payload);
+		this.nameShortener = new UvfNameShortener(payload.nameShorteningThreshold());
+		this.vendorPayloadMembers = new VendorMap(payload.vendorMembers(), this::beforeConfigChange);
 		this.vendorHeaderParams = new VendorMap(UvfMetadataCodec.vendorHeaderParams(protectedHeader), this::beforeConfigChange);
 	}
 
@@ -93,12 +93,12 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	 * @return The new, unlocked vault
 	 */
 	public static UvfVault create(SecureRandom csprng, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, int nameShorteningThreshold) {
-		return create(UvfSeeds.create(csprng, nameShorteningThreshold), keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
+		return create(UvfPayload.create(csprng, nameShorteningThreshold), keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
 	}
 
-	// visible for testing: a new vault around given seeds; its initial seed is fresh, so the initial recipients need no rotation
-	static UvfVault create(UvfSeeds seeds, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, SecureRandom csprng, SecureRandom random) {
-		UvfVault vault = new UvfVault(seeds, UvfMetadataCodec.newProtectedHeader(), null, null, null, csprng, random);
+	// visible for testing: a new vault around a given payload; its initial seed is fresh, so the initial recipients need no rotation
+	static UvfVault create(UvfPayload payload, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, SecureRandom csprng, SecureRandom random) {
+		UvfVault vault = new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, csprng, random);
 		vault.applyKeyEncryptionKey(keyEncryptionKey);
 		vault.applyRecoveryKey(recoveryKey);
 		return vault;
@@ -126,12 +126,12 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		byte[] result = serialized;
 		if (result == null) {
 			JWEHeader header = UvfMetadataCodec.withVendorParams(protectedHeader, vendorHeaderParams);
-			byte[] payload = seeds.toDecryptedPayload().getBytes(StandardCharsets.UTF_8);
+			byte[] plaintext = payload.serialize().getBytes(StandardCharsets.UTF_8);
 			try {
-				result = UvfMetadataCodec.serialize(header, payload, seeds.recipientDetails(), keyEncryptionKey).getBytes(StandardCharsets.UTF_8);
+				result = UvfMetadataCodec.serialize(header, plaintext, payload.recipientDetails(), keyEncryptionKey).getBytes(StandardCharsets.UTF_8);
 				serialized = result;
 			} finally {
-				Arrays.fill(payload, (byte) 0x00);
+				Arrays.fill(plaintext, (byte) 0x00);
 			}
 		}
 		return result.clone();
@@ -173,29 +173,29 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 
 	@Override
 	public int initialSeedId() {
-		return seeds.initialSeedId();
+		return payload.initialSeedId();
 	}
 
 	@Override
 	public int latestSeedId() {
-		return seeds.latestSeedId();
+		return payload.latestSeedId();
 	}
 
 	@Override
 	public Set<Integer> seedIds() {
-		return seeds.seedIds();
+		return payload.seedIds();
 	}
 
 	@Override
 	public Map<Integer, byte[]> seedDigests() {
 		assertNotDestroyed();
-		return Collections.unmodifiableMap(seeds.seedDigests());
+		return Collections.unmodifiableMap(payload.seedDigests());
 	}
 
 	@Override
 	public int addSeed() {
 		assertNotDestroyed();
-		int seedId = seeds.addSeed(csprng);
+		int seedId = payload.addSeed(csprng);
 		markDirty();
 		rotationRequired = false;
 		return seedId;
@@ -243,9 +243,9 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		} else {
 			throw new IllegalArgumentException("Key encryption key has neither password nor member key");
 		}
-		seeds.removeRecipient(UvfLockedVault.PASSWORD_KID);
-		seeds.removeRecipient(UvfLockedVault.MEMBER_KEY_KID);
-		seeds.putRecipient(key.getKeyID(), new UvfSeeds.RecipientDetails(JWEAlgorithm.A256KW.getName(), null, vendorMembers));
+		payload.removeRecipient(UvfLockedVault.PASSWORD_KID);
+		payload.removeRecipient(UvfLockedVault.MEMBER_KEY_KID);
+		payload.putRecipient(key.getKeyID(), new UvfPayload.RecipientDetails(JWEAlgorithm.A256KW.getName(), null, vendorMembers));
 		this.keyEncryptionKey = key;
 	}
 
@@ -260,7 +260,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		} catch (IllegalStateException e) {
 			throw new IllegalArgumentException("Invalid recovery key", e);
 		}
-		seeds.putRecipient(UvfLockedVault.RECOVERY_KEY_KID, new UvfSeeds.RecipientDetails(JWEAlgorithm.ECDH_ES_A256KW.getName(), key.toPublicJWK().toJSONObject(), Collections.<String, Object>emptyMap()));
+		payload.putRecipient(UvfLockedVault.RECOVERY_KEY_KID, new UvfPayload.RecipientDetails(JWEAlgorithm.ECDH_ES_A256KW.getName(), key.toPublicJWK().toJSONObject(), Collections.<String, Object>emptyMap()));
 		this.recoveryKey = key;
 	}
 
@@ -273,7 +273,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	@Override
 	public VaultDirectory rootDirectory() {
 		assertNotDestroyed();
-		return new UvfDirectory(this, seeds.initialSeedId(), seeds.rootDirId());
+		return new UvfDirectory(this, payload.initialSeedId(), payload.rootDirId());
 	}
 
 	@Override
@@ -281,7 +281,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		assertNotDestroyed();
 		byte[] dirId = new byte[Constants.DIR_ID_LEN];
 		random.nextBytes(dirId);
-		return new UvfDirectory(this, seeds.latestSeedId(), dirId);
+		return new UvfDirectory(this, payload.latestSeedId(), dirId);
 	}
 
 	@Override
@@ -327,7 +327,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 
 	@Override
 	public int nameShorteningThreshold() {
-		return seeds.nameShorteningThreshold();
+		return payload.nameShorteningThreshold();
 	}
 
 	@Override
@@ -341,7 +341,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	@Override
 	protected VaultFileImpl newFile() {
 		assertNotDestroyed();
-		return newFile(seeds.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER);
+		return newFile(payload.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER);
 	}
 
 	private VaultFileImpl newFile(int seedId, byte[] headerContext) {
@@ -365,7 +365,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	public byte[] encryptSymlinkTarget(String target) {
 		assertNotDestroyed();
 		byte[] cleartext = Normalizer.normalize(target, Normalizer.Form.NFC).getBytes(StandardCharsets.UTF_8);
-		return encryptWith(newFile(seeds.latestSeedId(), Constants.KDF_CONTEXT_SYMLINK_HEADER), cleartext);
+		return encryptWith(newFile(payload.latestSeedId(), Constants.KDF_CONTEXT_SYMLINK_HEADER), cleartext);
 	}
 
 	@Override
@@ -379,13 +379,13 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 
 	@Override
 	public boolean isDestroyed() {
-		return seeds.isDestroyed();
+		return payload.isDestroyed();
 	}
 
 	@Override
 	public void destroy() {
 		names.destroy();
-		seeds.destroy();
+		payload.destroy();
 		recoveryKey = null; // JCA EC keys cannot be zeroed, at least drop the reference
 		keyEncryptionKey = null;
 		serialized = null;

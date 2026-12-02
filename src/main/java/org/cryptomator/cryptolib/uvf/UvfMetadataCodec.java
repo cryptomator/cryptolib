@@ -190,9 +190,9 @@ final class UvfMetadataCodec {
 	 * @param recipientDetails The decrypted payload's recipient details
 	 * @throws VaultConfigLoadException If headers and details disagree or the recipients are not the expected two
 	 */
-	static void validateRecipients(JWEObjectJSON jwe, Map<String, UvfSeeds.RecipientDetails> recipientDetails) throws VaultConfigLoadException {
+	static void validateRecipients(JWEObjectJSON jwe, Map<String, UvfPayload.RecipientDetails> recipientDetails) throws VaultConfigLoadException {
 		Set<String> kids = validateHeaders(jwe, recipientDetails);
-		for (Map.Entry<String, UvfSeeds.RecipientDetails> entry : recipientDetails.entrySet()) {
+		for (Map.Entry<String, UvfPayload.RecipientDetails> entry : recipientDetails.entrySet()) {
 			validateDetails(entry.getKey(), entry.getValue());
 		}
 		if (kids.size() != 2 || !kids.contains(UvfLockedVault.RECOVERY_KEY_KID)) {
@@ -202,7 +202,7 @@ final class UvfMetadataCodec {
 	}
 
 	// spec rule: every recipient header has a unique kid with a recipientDetails entry of the same alg, and there is no entry without a recipient
-	private static Set<String> validateHeaders(JWEObjectJSON jwe, Map<String, UvfSeeds.RecipientDetails> recipientDetails) throws VaultConfigLoadException {
+	private static Set<String> validateHeaders(JWEObjectJSON jwe, Map<String, UvfPayload.RecipientDetails> recipientDetails) throws VaultConfigLoadException {
 		Set<String> kids = new HashSet<>();
 		for (JWEObjectJSON.Recipient recipient : jwe.getRecipients()) {
 			UnprotectedHeader header = recipient.getUnprotectedHeader();
@@ -210,7 +210,7 @@ final class UvfMetadataCodec {
 			if (kid == null || !kids.add(kid)) {
 				throw new VaultConfigLoadException("Recipient without kid or duplicate kid: " + kid);
 			}
-			UvfSeeds.RecipientDetails details = recipientDetails.get(kid);
+			UvfPayload.RecipientDetails details = recipientDetails.get(kid);
 			if (details == null) {
 				throw new VaultConfigLoadException("Recipient " + kid + " has no recipientDetails entry");
 			}
@@ -225,7 +225,7 @@ final class UvfMetadataCodec {
 	}
 
 	// spec rule: a jwk is committed exactly for public key algorithms; cryptolib's model: only the known kids, each with its one algorithm
-	private static void validateDetails(String kid, UvfSeeds.RecipientDetails details) throws VaultConfigLoadException {
+	private static void validateDetails(String kid, UvfPayload.RecipientDetails details) throws VaultConfigLoadException {
 		JWEAlgorithm alg = JWEAlgorithm.parse(details.alg);
 		boolean isPublicKeyAlg = JWEAlgorithm.Family.ASYMMETRIC.contains(alg);
 		boolean publicKeyIsPresent = details.jwk != null;
@@ -245,7 +245,7 @@ final class UvfMetadataCodec {
 	}
 
 	// the password recipient's header parameters, which were needed before decryption, must equal the committed ones
-	private static void validateArgon2Params(JWEObjectJSON jwe, UvfSeeds.@Nullable RecipientDetails password) throws VaultConfigLoadException {
+	private static void validateArgon2Params(JWEObjectJSON jwe, UvfPayload.@Nullable RecipientDetails password) throws VaultConfigLoadException {
 		if (password == null) {
 			return; // not a password vault
 		}
@@ -266,10 +266,10 @@ final class UvfMetadataCodec {
 	 * @param keyEncryptionKey The {@code A256KW} recipient's key with its {@code kid} set
 	 * @return The general JSON serialization
 	 */
-	static String serialize(JWEHeader protectedHeader, byte[] payload, Map<String, UvfSeeds.RecipientDetails> recipientDetails, OctetSequenceKey keyEncryptionKey) {
+	static String serialize(JWEHeader protectedHeader, byte[] payload, Map<String, UvfPayload.RecipientDetails> recipientDetails, OctetSequenceKey keyEncryptionKey) {
 		try {
-			UvfSeeds.RecipientDetails kekDetails = recipientDetails.get(keyEncryptionKey.getKeyID());
-			UvfSeeds.RecipientDetails recoveryDetails = recipientDetails.get(UvfLockedVault.RECOVERY_KEY_KID);
+			UvfPayload.RecipientDetails kekDetails = recipientDetails.get(keyEncryptionKey.getKeyID());
+			UvfPayload.RecipientDetails recoveryDetails = recipientDetails.get(UvfLockedVault.RECOVERY_KEY_KID);
 			if (kekDetails == null || recoveryDetails == null || recoveryDetails.jwk == null) {
 				throw new IllegalStateException("Incomplete recipient details");
 			}

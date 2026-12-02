@@ -88,18 +88,18 @@ class UvfVaultTest {
 
 	// a vault backed by the spec's example payload (seeds DU3kfQ, YuRlmw, q8ZMqw) without the example's foreign recipients, which cryptolib does not support
 	private static UvfVault specVault() {
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD);
-		seeds.removeRecipient("com.example.vaultpassword");
-		seeds.removeRecipient("com.example.userkey.42");
-		return new UvfVault(seeds, UvfMetadataCodec.newProtectedHeader(), null, null, null, CSPRNG, CSPRNG);
+		UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
+		payload.removeRecipient("com.example.vaultpassword");
+		payload.removeRecipient("com.example.userkey.42");
+		return new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, CSPRNG, CSPRNG);
 	}
 
 	// the same vault with recipients, as if created with them
 	private static UvfVault specVault(UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey) {
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD);
-		seeds.removeRecipient("com.example.vaultpassword");
-		seeds.removeRecipient("com.example.userkey.42");
-		return UvfVault.create(seeds, keyEncryptionKey, recoveryKey, CSPRNG, CSPRNG);
+		UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
+		payload.removeRecipient("com.example.vaultpassword");
+		payload.removeRecipient("com.example.userkey.42");
+		return UvfVault.create(payload, keyEncryptionKey, recoveryKey, CSPRNG, CSPRNG);
 	}
 
 	@Nested
@@ -121,7 +121,7 @@ class UvfVaultTest {
 			Assertions.assertEquals("RZK7ZH7KBXULNEKBMGX3CU42PGUIAIX4", root.dirHash());
 			Assertions.assertEquals("d/RZ/K7ZH7KBXULNEKBMGX3CU42PGUIAIX4", root.dirPath());
 			Assertions.assertEquals("d/RZ/K7ZH7KBXULNEKBMGX3CU42PGUIAIX4/dir.uvf", root.backupFilePath());
-			Assertions.assertEquals(UvfSeedsTest.SPEC_INITIAL_SEED_ID, ((UvfDirectory) root).seedId());
+			Assertions.assertEquals(UvfPayloadTest.SPEC_INITIAL_SEED_ID, ((UvfDirectory) root).seedId());
 		}
 
 		@Test
@@ -142,7 +142,7 @@ class UvfVaultTest {
 		void testNewDir() {
 			VaultDirectory dir = vault.newDirectory();
 			Assertions.assertEquals(32, dir.dirId().length);
-			Assertions.assertEquals(UvfSeedsTest.SPEC_LATEST_SEED_ID, ((UvfDirectory) dir).seedId());
+			Assertions.assertEquals(UvfPayloadTest.SPEC_LATEST_SEED_ID, ((UvfDirectory) dir).seedId());
 			Assertions.assertArrayEquals(Base64.getUrlDecoder().decode("q8ZMqw"), Arrays.copyOfRange(dir.encryptedMetadata(), 4, 8));
 			Assertions.assertEquals(dir, vault.directory(dir.encryptedMetadata()));
 			Assertions.assertNotEquals(dir, vault.newDirectory());
@@ -157,7 +157,7 @@ class UvfVaultTest {
 			Assertions.assertEquals(68 + 12 + 13 + 16, ciphertext.length);
 			Assertions.assertArrayEquals("Hello, World!".getBytes(UTF_8), vault.decryptFile(ciphertext));
 			try (VaultFile file = vault.openFile(ByteBuffer.wrap(ciphertext, 0, 68), ciphertext.length)) {
-				Assertions.assertEquals(UvfSeedsTest.SPEC_LATEST_SEED_ID, file.seedId());
+				Assertions.assertEquals(UvfPayloadTest.SPEC_LATEST_SEED_ID, file.seedId());
 				Assertions.assertEquals(13, file.size());
 			}
 		}
@@ -481,7 +481,7 @@ class UvfVaultTest {
 				Assertions.assertEquals(newSeed, unlocked.latestSeedId());
 				Assertions.assertEquals(2, unlocked.seedIds().size());
 				Assertions.assertEquals(rootBefore, unlocked.rootDirectory());
-				Assertions.assertArrayEquals(Base64.getUrlDecoder().decode(UvfSeeds.encodeSeedId(newSeed)), Arrays.copyOfRange(unlocked.encryptFile(new byte[1]), 4, 8));
+				Assertions.assertArrayEquals(Base64.getUrlDecoder().decode(UvfPayload.encodeSeedId(newSeed)), Arrays.copyOfRange(unlocked.encryptFile(new byte[1]), 4, 8));
 				rotated = unlocked.serializeConfig(); // re-encrypted with the retained password-derived key and the recovery key from the file
 			}
 			Assertions.assertFalse(Arrays.equals(config, rotated));
@@ -615,8 +615,8 @@ class UvfVaultTest {
 			}
 			try (UvfUnlockedVault unlocked = ((UvfLockedVault) LockedVault.parse(config)).unlock("secret", CSPRNG)) {
 				Assertions.assertEquals(-1, unlocked.vendorPayloadMembers().get("org.cryptomator.automaticAccessGrant").get("maxWotDepth").asInt());
-				Assertions.assertEquals(UvfSeedsTest.SPEC_INITIAL_SEED_ID, unlocked.initialSeedId());
-				Assertions.assertEquals(UvfSeedsTest.SPEC_LATEST_SEED_ID, unlocked.latestSeedId());
+				Assertions.assertEquals(UvfPayloadTest.SPEC_INITIAL_SEED_ID, unlocked.initialSeedId());
+				Assertions.assertEquals(UvfPayloadTest.SPEC_LATEST_SEED_ID, unlocked.latestSeedId());
 				unlocked.vendorPayloadMembers().remove("org.example.customfield");
 				config = unlocked.serializeConfig();
 			}
@@ -666,13 +666,13 @@ class UvfVaultTest {
 		@DisplayName("entries that are neither known nor vendor-specific are carried over without being exposed")
 		void testForeignEntries() throws Exception {
 			KeyPair recoveryKey = ecKeyPair();
-			UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": true\n"));
-			seeds.removeRecipient("com.example.vaultpassword");
-			seeds.removeRecipient("com.example.userkey.42");
+			UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": true\n"));
+			payload.removeRecipient("com.example.vaultpassword");
+			payload.removeRecipient("com.example.userkey.42");
 			// a parsed header, as after unlocking a file written by another application
 			JWEHeader header = JWEHeader.parse(Base64URL.encode("{\"enc\":\"A256GCM\",\"cty\":\"json\",\"crit\":[\"uvf.spec.version\"],\"uvf.spec.version\":1,\"jku\":\"https://example.com/jwks\",\"uvf.future\":7,\"com.example.param\":\"x\"}"));
 			byte[] config;
-			try (UvfVault vault = new UvfVault(seeds, header, null, null, null, CSPRNG, CSPRNG)) {
+			try (UvfVault vault = new UvfVault(payload, header, null, null, null, CSPRNG, CSPRNG)) {
 				vault.setKeyEncryptionKey(UvfKeyEncryptionKey.password("secret", CHEAP));
 				vault.setRecoveryKey(UvfRecoveryKey.of((ECPublicKey) recoveryKey.getPublic()));
 				vault.addSeed();
@@ -693,23 +693,23 @@ class UvfVaultTest {
 			Assertions.assertEquals(true, jwe.getHeader().getCustomParam("com.example.other"));
 			ECKey privateJwk = new ECKey.Builder(Curve.P_384, (ECPublicKey) recoveryKey.getPublic()).privateKey((ECPrivateKey) recoveryKey.getPrivate()).keyID("org.cryptomator.recoverykey").build();
 			jwe.decrypt(new MultiDecrypter(privateJwk, Collections.singleton("uvf.spec.version")));
-			JsonObject payload = JsonParser.parseString(jwe.getPayload().toString()).getAsJsonObject();
-			Assertions.assertTrue(payload.get("futureField").getAsBoolean());
-			Assertions.assertFalse(payload.has("org.example.customfield"));
+			JsonObject decryptedPayload = JsonParser.parseString(jwe.getPayload().toString()).getAsJsonObject();
+			Assertions.assertTrue(decryptedPayload.get("futureField").getAsBoolean());
+			Assertions.assertFalse(decryptedPayload.has("org.example.customfield"));
 		}
 
 		@Test
 		@DisplayName("vendor members of the recipient details other than the Argon2 parameters are not published in the recipient headers")
 		void testRecipientDetailsStayEncrypted() throws Exception {
 			for (UvfKeyEncryptionKey keyEncryptionKey : Arrays.asList(UvfKeyEncryptionKey.password("secret", CHEAP), UvfKeyEncryptionKey.memberKey(new SecretKeySpec(new byte[32], "AES")))) {
-				UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD);
-				seeds.removeRecipient("com.example.vaultpassword");
-				seeds.removeRecipient("com.example.userkey.42");
-				try (UvfVault vault = UvfVault.create(seeds, keyEncryptionKey, UvfRecoveryKey.generate(CSPRNG), CSPRNG, CSPRNG)) {
-					UvfSeeds.RecipientDetails details = seeds.recipientDetails().get(keyEncryptionKey.kid());
+				UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
+				payload.removeRecipient("com.example.vaultpassword");
+				payload.removeRecipient("com.example.userkey.42");
+				try (UvfVault vault = UvfVault.create(payload, keyEncryptionKey, UvfRecoveryKey.generate(CSPRNG), CSPRNG, CSPRNG)) {
+					UvfPayload.RecipientDetails details = payload.recipientDetails().get(keyEncryptionKey.kid());
 					Map<String, Object> vendorMembers = new LinkedHashMap<>(details.vendorMembers);
 					vendorMembers.put("com.example.confidential", "s3cret");
-					seeds.putRecipient(keyEncryptionKey.kid(), new UvfSeeds.RecipientDetails(details.alg, null, vendorMembers));
+					payload.putRecipient(keyEncryptionKey.kid(), new UvfPayload.RecipientDetails(details.alg, null, vendorMembers));
 					String config = new String(vault.serializeConfig(), UTF_8);
 					Assertions.assertFalse(config.contains("com.example.confidential"));
 					UnprotectedHeader header = JWEObjectJSON.parse(config).getRecipients().get(0).getUnprotectedHeader();
@@ -761,7 +761,7 @@ class UvfVaultTest {
 			Assertions.assertEquals((ECPublicKey) recoveryKey.getPublic(), ECKey.parse(embedded.toString()).toECPublicKey());
 			Assertions.assertFalse(embedded.has("d"));
 			payload.remove("recipientDetails");
-			JsonObject expected = JsonParser.parseString(UvfSeedsTest.SPEC_PAYLOAD).getAsJsonObject();
+			JsonObject expected = JsonParser.parseString(UvfPayloadTest.SPEC_PAYLOAD).getAsJsonObject();
 			expected.remove("recipientDetails");
 			Assertions.assertEquals(expected, payload, "seeds and custom fields are preserved");
 		}
@@ -781,24 +781,24 @@ class UvfVaultTest {
 				argon2.put("org.cryptomator.password.argon2." + param, password.getParam("org.cryptomator.password.argon2." + param));
 			}
 			Map<String, Object> publicJwk = new ECKey.Builder(Curve.P_384, (ECPublicKey) recoveryKey.getPublic()).build().toJSONObject();
-			Map<String, UvfSeeds.RecipientDetails> details = new HashMap<>();
-			details.put("org.cryptomator.password.argon2", new UvfSeeds.RecipientDetails("A256KW", null, argon2));
-			details.put("org.cryptomator.recoverykey", new UvfSeeds.RecipientDetails("ECDH-ES+A256KW", publicJwk, Collections.<String, Object>emptyMap()));
+			Map<String, UvfPayload.RecipientDetails> details = new HashMap<>();
+			details.put("org.cryptomator.password.argon2", new UvfPayload.RecipientDetails("A256KW", null, argon2));
+			details.put("org.cryptomator.recoverykey", new UvfPayload.RecipientDetails("ECDH-ES+A256KW", publicJwk, Collections.<String, Object>emptyMap()));
 			UvfMetadataCodec.validateRecipients(jwe, details);
 
 			Map<String, Object> otherSalt = new HashMap<>(argon2);
 			otherSalt.put("org.cryptomator.password.argon2.salt", "AAAAAAAAAAAAAAAAAAAAAA");
-			details.put("org.cryptomator.password.argon2", new UvfSeeds.RecipientDetails("A256KW", null, otherSalt));
+			details.put("org.cryptomator.password.argon2", new UvfPayload.RecipientDetails("A256KW", null, otherSalt));
 			Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfMetadataCodec.validateRecipients(jwe, details), "committed Argon2 parameters differ from the header");
-			details.put("org.cryptomator.password.argon2", new UvfSeeds.RecipientDetails("A128KW", null, argon2));
+			details.put("org.cryptomator.password.argon2", new UvfPayload.RecipientDetails("A128KW", null, argon2));
 			Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfMetadataCodec.validateRecipients(jwe, details), "alg differs from the header");
-			details.put("org.cryptomator.password.argon2", new UvfSeeds.RecipientDetails("A256KW", publicJwk, argon2));
+			details.put("org.cryptomator.password.argon2", new UvfPayload.RecipientDetails("A256KW", publicJwk, argon2));
 			Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfMetadataCodec.validateRecipients(jwe, details), "jwk for a symmetric recipient");
-			details.put("org.cryptomator.password.argon2", new UvfSeeds.RecipientDetails("A256KW", null, argon2));
-			details.put("org.cryptomator.recoverykey", new UvfSeeds.RecipientDetails("ECDH-ES+A256KW", null, Collections.<String, Object>emptyMap()));
+			details.put("org.cryptomator.password.argon2", new UvfPayload.RecipientDetails("A256KW", null, argon2));
+			details.put("org.cryptomator.recoverykey", new UvfPayload.RecipientDetails("ECDH-ES+A256KW", null, Collections.<String, Object>emptyMap()));
 			Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfMetadataCodec.validateRecipients(jwe, details), "no jwk for a public key recipient");
-			details.put("org.cryptomator.recoverykey", new UvfSeeds.RecipientDetails("ECDH-ES+A256KW", publicJwk, Collections.<String, Object>emptyMap()));
-			details.put("com.example.other", new UvfSeeds.RecipientDetails("A256KW", null, Collections.<String, Object>emptyMap()));
+			details.put("org.cryptomator.recoverykey", new UvfPayload.RecipientDetails("ECDH-ES+A256KW", publicJwk, Collections.<String, Object>emptyMap()));
+			details.put("com.example.other", new UvfPayload.RecipientDetails("A256KW", null, Collections.<String, Object>emptyMap()));
 			Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfMetadataCodec.validateRecipients(jwe, details), "recipient without entry in the recipients array");
 		}
 

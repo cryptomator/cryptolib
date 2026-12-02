@@ -23,16 +23,16 @@ class UvfContentCodecTest {
 
 	private static final String HEADER_VECTOR = "dXZmAXLMXpMAAAAAAAAAAAAAAAA/UGgFA8QGho7E1QTsHWyZIVFqabbGJ/TCwvp3StG0JU5E5VDk0cwt/HOJ8RAaGa0=";
 
-	private UvfSeeds seeds;
+	private UvfPayload payload;
 
 	@BeforeEach
 	void setup() {
-		seeds = UvfSeedsTest.testSeeds();
+		payload = UvfPayloadTest.testPayload();
 	}
 
 	@AfterEach
 	void tearDown() {
-		seeds.destroy();
+		payload.destroy();
 	}
 
 	@Test
@@ -47,10 +47,10 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("create header with all-zero nonce and key")
 	void testCreateHeader() {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.NULL_RANDOM);
-		FileHeaderParts header = codec.createHeader(UvfSeedsTest.TEST_SEED_ID, Constants.KDF_CONTEXT_FILE_HEADER);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.NULL_RANDOM);
+		FileHeaderParts header = codec.createHeader(UvfPayloadTest.TEST_SEED_ID, Constants.KDF_CONTEXT_FILE_HEADER);
 		Assertions.assertArrayEquals(Base64.getDecoder().decode(HEADER_VECTOR), header.encrypted().array());
-		Assertions.assertEquals(UvfSeedsTest.TEST_SEED_ID, header.seedId());
+		Assertions.assertEquals(UvfPayloadTest.TEST_SEED_ID, header.seedId());
 		Assertions.assertArrayEquals(new byte[12], header.nonce());
 		Assertions.assertArrayEquals(new byte[32], header.fileKey().getEncoded());
 	}
@@ -58,10 +58,10 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("decrypt header")
 	void testDecryptHeader() throws AuthenticationFailedException {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.NULL_RANDOM);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.NULL_RANDOM);
 		ByteBuffer ciphertext = ByteBuffer.wrap(Base64.getDecoder().decode(HEADER_VECTOR));
 		FileHeaderParts header = codec.decryptHeader(ciphertext, Constants.KDF_CONTEXT_FILE_HEADER);
-		Assertions.assertEquals(UvfSeedsTest.TEST_SEED_ID, header.seedId());
+		Assertions.assertEquals(UvfPayloadTest.TEST_SEED_ID, header.seedId());
 		Assertions.assertArrayEquals(new byte[12], header.nonce());
 		Assertions.assertArrayEquals(new byte[32], header.fileKey().getEncoded());
 		Assertions.assertArrayEquals(ciphertext.array(), header.encrypted().array());
@@ -70,7 +70,7 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("decrypt header with invalid tag / tampered ciphertext / wrong node type / wrong magic / unknown seed / too short")
 	void testDecryptInvalidHeaders() {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.NULL_RANDOM);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.NULL_RANDOM);
 		byte[] invalidTag = Base64.getDecoder().decode(HEADER_VECTOR);
 		invalidTag[67] ^= 0x01;
 		ByteBuffer invalidTagHeader = ByteBuffer.wrap(invalidTag);
@@ -96,7 +96,7 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("chunk round trip, AAD binds index and header nonce")
 	void testChunkRoundTrip() throws AuthenticationFailedException {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.PRNG_RANDOM);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.PRNG_RANDOM);
 		DestroyableSecretKey fileKey = new DestroyableSecretKey(new byte[32], "AES");
 		byte[] headerNonce = new byte[12];
 		ByteBuffer ciphertext = ByteBuffer.allocate(32768);
@@ -122,7 +122,7 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("empty chunk (EOF chunk) is 28 bytes")
 	void testEmptyChunk() throws AuthenticationFailedException {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.PRNG_RANDOM);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.PRNG_RANDOM);
 		DestroyableSecretKey fileKey = new DestroyableSecretKey(new byte[32], "AES");
 		ByteBuffer ciphertext = ByteBuffer.allocate(28);
 		codec.encryptChunk(new byte[12], fileKey, ByteBuffer.allocate(0), ciphertext, 3);
@@ -136,7 +136,7 @@ class UvfContentCodecTest {
 	@Test
 	@DisplayName("chunk index is a 32 bit unsigned integer")
 	void testChunkIndexRange() {
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.PRNG_RANDOM);
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.PRNG_RANDOM);
 		DestroyableSecretKey fileKey = new DestroyableSecretKey(new byte[32], "AES");
 		Assertions.assertDoesNotThrow(() -> codec.encryptChunk(new byte[12], fileKey, ByteBuffer.allocate(1), ByteBuffer.allocate(100), 0xFFFFFFFFL));
 		ByteBuffer oneByte = ByteBuffer.allocate(1);
@@ -151,7 +151,7 @@ class UvfContentCodecTest {
 	@DisplayName("chunk index is encoded as 4 byte big endian AAD")
 	void testChunkIndexAad() throws Exception {
 		// encrypt with the codec, then decrypt manually with a hand-built AAD to pin the on-disk format
-		UvfContentCodec codec = new UvfContentCodec(seeds, SecureRandomMock.cycle((byte) 0x33));
+		UvfContentCodec codec = new UvfContentCodec(payload, SecureRandomMock.cycle((byte) 0x33));
 		DestroyableSecretKey fileKey = new DestroyableSecretKey(new byte[32], "AES");
 		byte[] headerNonce = new byte[12];
 		Arrays.fill(headerNonce, (byte) 0x44);

@@ -33,7 +33,7 @@ public class UvfContentCodecBenchmark {
 	private static final SecureRandom RANDOM_MOCK = SecureRandomMock.PRNG_RANDOM;
 	private static final DestroyableSecretKey FILE_KEY = new DestroyableSecretKey(new byte[32], "AES");
 
-	private UvfSeeds seeds;
+	private UvfPayload payload;
 	private UvfContentCodec codec;
 	private final byte[] headerNonce = new byte[12];
 	private final ByteBuffer cleartextChunk = ByteBuffer.allocate(Constants.PAYLOAD_SIZE);
@@ -43,11 +43,11 @@ public class UvfContentCodecBenchmark {
 
 	@Setup(Level.Trial)
 	public void prepareData() {
-		seeds = UvfSeeds.create(RANDOM_MOCK, NameShortener.DISABLED);
-		codec = new UvfContentCodec(seeds, RANDOM_MOCK);
+		payload = UvfPayload.create(RANDOM_MOCK, NameShortener.DISABLED);
+		codec = new UvfContentCodec(payload, RANDOM_MOCK);
 		codec.encryptChunk(headerNonce, FILE_KEY, cleartextChunk, ciphertextChunk, 0L);
 		ciphertextChunk.flip();
-		encryptedHeader = codec.createHeader(seeds.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER).encrypted();
+		encryptedHeader = codec.createHeader(payload.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER).encrypted();
 	}
 
 	@Setup(Level.Invocation)
@@ -70,7 +70,7 @@ public class UvfContentCodecBenchmark {
 
 	@Benchmark
 	public FileHeaderParts benchmarkHeaderCreation() {
-		return codec.createHeader(seeds.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER);
+		return codec.createHeader(payload.latestSeedId(), Constants.KDF_CONTEXT_FILE_HEADER);
 	}
 
 	@Benchmark

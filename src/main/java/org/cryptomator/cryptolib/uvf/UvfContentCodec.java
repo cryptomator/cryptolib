@@ -40,11 +40,11 @@ final class UvfContentCodec implements ChunkCodec {
 	private static final int NONCE_POS = GENERAL_HEADER_LEN; // 8
 	private static final int CONTENT_KEY_POS = NONCE_POS + GCM_NONCE_SIZE; // 20
 
-	private final UvfSeeds seeds;
+	private final UvfPayload payload;
 	private final SecureRandom random;
 
-	UvfContentCodec(UvfSeeds seeds, SecureRandom random) {
-		this.seeds = seeds;
+	UvfContentCodec(UvfPayload payload, SecureRandom random) {
+		this.payload = payload;
 		this.random = random;
 	}
 
@@ -60,7 +60,7 @@ final class UvfContentCodec implements ChunkCodec {
 		random.nextBytes(nonce);
 		byte[] contentKey = new byte[HEADER_CONTENT_KEY_LEN];
 		random.nextBytes(contentKey);
-		try (DestroyableSecretKey headerKey = seeds.subKey(seedId, 32, headerContext, CONTENT_ENC_ALG)) {
+		try (DestroyableSecretKey headerKey = payload.subKey(seedId, 32, headerContext, CONTENT_ENC_ALG)) {
 			ByteBuffer result = ByteBuffer.allocate(HEADER_SIZE);
 			result.put(MAGIC_BYTES);
 			result.order(ByteOrder.BIG_ENDIAN).putInt(seedId);
@@ -112,7 +112,7 @@ final class UvfContentCodec implements ChunkCodec {
 
 		// HEADER_CONTENT_KEY_LEN + GCM_TAG_SIZE is required to fix a bug in Android API level pre 29, see https://issuetracker.google.com/issues/197534888 and #24
 		ByteBuffer contentKeyBuf = ByteBuffer.allocate(HEADER_CONTENT_KEY_LEN + GCM_TAG_SIZE);
-		try (DestroyableSecretKey headerKey = seeds.subKey(seedId, 32, headerContext, CONTENT_ENC_ALG)) {
+		try (DestroyableSecretKey headerKey = payload.subKey(seedId, 32, headerContext, CONTENT_ENC_ALG)) {
 			Cipher cipher = CipherSupplier.AES_GCM.decryptionCipher(headerKey, new GCMParameterSpec(GCM_TAG_SIZE * Byte.SIZE, nonce));
 			cipher.updateAAD(generalHeader);
 			int decrypted = cipher.doFinal(ByteBuffer.wrap(ciphertextAndTag), contentKeyBuf);

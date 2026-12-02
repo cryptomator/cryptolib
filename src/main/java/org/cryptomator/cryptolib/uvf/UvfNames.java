@@ -28,11 +28,11 @@ final class UvfNames {
 	private static final SivMode AES_SIV = new SivMode(); // thread-safe, uses thread-local block ciphers
 	private static final int DIR_HASH_LEN = 20; // only the leftmost 160 bits of the HMAC are used
 
-	private final UvfSeeds seeds;
+	private final UvfPayload payload;
 	private final Map<Integer, SeedKeys> keysBySeed = new ConcurrentHashMap<>();
 
-	UvfNames(UvfSeeds seeds) {
-		this.seeds = seeds;
+	UvfNames(UvfPayload payload) {
+		this.payload = payload;
 	}
 
 	private static final class SeedKeys {
@@ -49,8 +49,8 @@ final class UvfNames {
 
 	private SeedKeys keys(int seedId) {
 		return keysBySeed.computeIfAbsent(seedId, id -> new SeedKeys( //
-				seeds.subKey(id, 64, Constants.KDF_CONTEXT_SIV, "AES"), //
-				seeds.subKey(id, 64, Constants.KDF_CONTEXT_HMAC, "HMAC")));
+				payload.subKey(id, 64, Constants.KDF_CONTEXT_SIV, "AES"), //
+				payload.subKey(id, 64, Constants.KDF_CONTEXT_HMAC, "HMAC")));
 	}
 
 	/**

@@ -18,7 +18,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-class UvfSeedsTest {
+class UvfPayloadTest {
 
 	// example payload from the UVF specification (vault metadata/README.md); seed ids are the first four bytes of kdf(seed, 32, "seedDigest")
 	static final String SPEC_PAYLOAD = "{\n" //
@@ -52,38 +52,38 @@ class UvfSeedsTest {
 	static final int TEST_SEED_ID = 1925996179; // csxekw, derived from TEST_SEED
 	static final Map<Integer, byte[]> TEST_SEEDS = Collections.singletonMap(TEST_SEED_ID, TEST_SEED);
 
-	static UvfSeeds testSeeds() {
-		return new UvfSeeds(TEST_SEEDS, TEST_KDF_SALT, TEST_SEED_ID, TEST_SEED_ID, NameShortener.DISABLED, Collections.<String, UvfSeeds.RecipientDetails>emptyMap(), Collections.<String, Json>emptyMap());
+	static UvfPayload testPayload() {
+		return new UvfPayload(TEST_SEEDS, TEST_KDF_SALT, TEST_SEED_ID, TEST_SEED_ID, NameShortener.DISABLED, Collections.<String, UvfPayload.RecipientDetails>emptyMap(), Collections.<String, Json>emptyMap());
 	}
 
 	@Test
 	@DisplayName("seed ids are derived from the seeds (spec example and test seed)")
 	void testSeedIdDerivation() {
 		byte[] specSalt = Base64.getUrlDecoder().decode("NIlr89R7FhochyP4yuXZmDqCnQ0dBB3UZ2D-6oiIjr8");
-		Assertions.assertEquals("DU3kfQ", UvfSeeds.encodeSeedId(UvfSeeds.seedId(specSalt, Base64.getUrlDecoder().decode("ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"))));
-		Assertions.assertEquals("YuRlmw", UvfSeeds.encodeSeedId(UvfSeeds.seedId(specSalt, Base64.getUrlDecoder().decode("PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0"))));
-		Assertions.assertEquals("q8ZMqw", UvfSeeds.encodeSeedId(UvfSeeds.seedId(specSalt, Base64.getUrlDecoder().decode("Ln0sA6lQeuJl7PW1NWiFpTOTogKdJBOUmXJloaJa78Y"))));
-		Assertions.assertEquals(TEST_SEED_ID, UvfSeeds.seedId(TEST_KDF_SALT, TEST_SEED));
-		try (UvfSeeds seeds = testSeeds()) {
-			Map<Integer, byte[]> digests = seeds.seedDigests();
+		Assertions.assertEquals("DU3kfQ", UvfPayload.encodeSeedId(UvfPayload.seedId(specSalt, Base64.getUrlDecoder().decode("ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"))));
+		Assertions.assertEquals("YuRlmw", UvfPayload.encodeSeedId(UvfPayload.seedId(specSalt, Base64.getUrlDecoder().decode("PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0"))));
+		Assertions.assertEquals("q8ZMqw", UvfPayload.encodeSeedId(UvfPayload.seedId(specSalt, Base64.getUrlDecoder().decode("Ln0sA6lQeuJl7PW1NWiFpTOTogKdJBOUmXJloaJa78Y"))));
+		Assertions.assertEquals(TEST_SEED_ID, UvfPayload.seedId(TEST_KDF_SALT, TEST_SEED));
+		try (UvfPayload payload = testPayload()) {
+			Map<Integer, byte[]> digests = payload.seedDigests();
 			Assertions.assertEquals(Collections.singleton(TEST_SEED_ID), digests.keySet());
 			Assertions.assertEquals("csxek3ZFh4n9SzxXwx4gnJCL0RlhriZHNa4fVAlGX4A", Base64.getUrlEncoder().withoutPadding().encodeToString(digests.get(TEST_SEED_ID)));
-			Assertions.assertTrue(seeds.hasSeedWithDigest(digests.get(TEST_SEED_ID)));
-			Assertions.assertFalse(seeds.hasSeedWithDigest(new byte[32]));
+			Assertions.assertTrue(payload.hasSeedWithDigest(digests.get(TEST_SEED_ID)));
+			Assertions.assertFalse(payload.hasSeedWithDigest(new byte[32]));
 		}
-		Assertions.assertThrows(IllegalArgumentException.class, () -> new UvfSeeds(Collections.singletonMap(42, TEST_SEED), TEST_KDF_SALT, 42, 42, NameShortener.DISABLED, Collections.<String, UvfSeeds.RecipientDetails>emptyMap(), Collections.<String, Json>emptyMap()), "id must match the seed");
+		Assertions.assertThrows(IllegalArgumentException.class, () -> new UvfPayload(Collections.singletonMap(42, TEST_SEED), TEST_KDF_SALT, 42, 42, NameShortener.DISABLED, Collections.<String, UvfPayload.RecipientDetails>emptyMap(), Collections.<String, Json>emptyMap()), "id must match the seed");
 	}
 
 	@Test
 	@DisplayName("parse spec example payload")
-	void testFromDecryptedPayload() {
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(SPEC_PAYLOAD);
-		Assertions.assertEquals(SPEC_INITIAL_SEED_ID, seeds.initialSeedId());
-		Assertions.assertEquals(SPEC_LATEST_SEED_ID, seeds.latestSeedId());
-		Assertions.assertEquals(3, seeds.seedIds().size());
-		Assertions.assertTrue(seeds.hasSeed(UvfSeeds.decodeSeedId("YuRlmw")));
-		Assertions.assertEquals(Collections.singletonMap("org.example.customfield", Json.of(42)), seeds.vendorMembers());
-		Map<String, UvfSeeds.RecipientDetails> details = seeds.recipientDetails();
+	void testParse() {
+		UvfPayload payload = UvfPayload.parse(SPEC_PAYLOAD);
+		Assertions.assertEquals(SPEC_INITIAL_SEED_ID, payload.initialSeedId());
+		Assertions.assertEquals(SPEC_LATEST_SEED_ID, payload.latestSeedId());
+		Assertions.assertEquals(3, payload.seedIds().size());
+		Assertions.assertTrue(payload.hasSeed(UvfPayload.decodeSeedId("YuRlmw")));
+		Assertions.assertEquals(Collections.singletonMap("org.example.customfield", Json.of(42)), payload.vendorMembers());
+		Map<String, UvfPayload.RecipientDetails> details = payload.recipientDetails();
 		Assertions.assertEquals(2, details.size());
 		Assertions.assertEquals("PBES2-HS512+A256KW", details.get("com.example.vaultpassword").alg);
 		Assertions.assertNull(details.get("com.example.vaultpassword").jwk);
@@ -95,63 +95,63 @@ class UvfSeedsTest {
 	@Test
 	@DisplayName("serialize preserves everything incl. recipient details and vendor members")
 	void testRoundTrip() {
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(SPEC_PAYLOAD);
-		String json = seeds.toDecryptedPayload();
+		UvfPayload payload = UvfPayload.parse(SPEC_PAYLOAD);
+		String json = payload.serialize();
 		Assertions.assertEquals(JsonParser.parseString(SPEC_PAYLOAD), JsonParser.parseString(json));
-		UvfSeeds reparsed = UvfSeeds.fromDecryptedPayload(json);
-		Assertions.assertEquals(seeds.initialSeedId(), reparsed.initialSeedId());
-		Assertions.assertEquals(seeds.latestSeedId(), reparsed.latestSeedId());
-		Assertions.assertEquals(seeds.seedIds(), reparsed.seedIds());
-		Assertions.assertArrayEquals(seeds.rootDirId(), reparsed.rootDirId());
-		Assertions.assertEquals(seeds.vendorMembers(), reparsed.vendorMembers());
-		Assertions.assertEquals(seeds.recipientDetails().keySet(), reparsed.recipientDetails().keySet());
+		UvfPayload reparsed = UvfPayload.parse(json);
+		Assertions.assertEquals(payload.initialSeedId(), reparsed.initialSeedId());
+		Assertions.assertEquals(payload.latestSeedId(), reparsed.latestSeedId());
+		Assertions.assertEquals(payload.seedIds(), reparsed.seedIds());
+		Assertions.assertArrayEquals(payload.rootDirId(), reparsed.rootDirId());
+		Assertions.assertEquals(payload.vendorMembers(), reparsed.vendorMembers());
+		Assertions.assertEquals(payload.recipientDetails().keySet(), reparsed.recipientDetails().keySet());
 	}
 
 	@Test
 	@DisplayName("unknown members that are not vendor-specific are carried over but not exposed")
 	void testUnknownMembers() {
-		String payload = SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": {\"a\": [1, null]},\n    \"uvf.future\": 1.50\n");
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(payload);
-		Assertions.assertEquals(Collections.singleton("org.example.customfield"), seeds.vendorMembers().keySet());
-		seeds.vendorMembers().put("org.example.other", Json.of(true));
-		String json = seeds.toDecryptedPayload();
-		Assertions.assertEquals(JsonParser.parseString(payload.replace("\"uvf.future\": 1.50\n", "\"uvf.future\": 1.50,\n    \"org.example.other\": true\n")), JsonParser.parseString(json));
+		String input = SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": {\"a\": [1, null]},\n    \"uvf.future\": 1.50\n");
+		UvfPayload payload = UvfPayload.parse(input);
+		Assertions.assertEquals(Collections.singleton("org.example.customfield"), payload.vendorMembers().keySet());
+		payload.vendorMembers().put("org.example.other", Json.of(true));
+		String json = payload.serialize();
+		Assertions.assertEquals(JsonParser.parseString(input.replace("\"uvf.future\": 1.50\n", "\"uvf.future\": 1.50,\n    \"org.example.other\": true\n")), JsonParser.parseString(json));
 		Assertions.assertTrue(json.contains("\"uvf.future\":1.50"), "numbers keep their notation");
 	}
 
 	@Test
 	@DisplayName("recipient details with vendor members round trip")
 	void testRecipientDetails() {
-		try (UvfSeeds seeds = testSeeds()) {
+		try (UvfPayload payload = testPayload()) {
 			Map<String, Object> vendorMembers = new LinkedHashMap<>();
 			vendorMembers.put("org.example.salt", "AAAA");
 			vendorMembers.put("org.example.iterations", 3);
-			seeds.putRecipient("org.example.key", new UvfSeeds.RecipientDetails("A256KW", null, vendorMembers));
-			UvfSeeds reparsed = UvfSeeds.fromDecryptedPayload(seeds.toDecryptedPayload());
-			UvfSeeds.RecipientDetails details = reparsed.recipientDetails().get("org.example.key");
+			payload.putRecipient("org.example.key", new UvfPayload.RecipientDetails("A256KW", null, vendorMembers));
+			UvfPayload reparsed = UvfPayload.parse(payload.serialize());
+			UvfPayload.RecipientDetails details = reparsed.recipientDetails().get("org.example.key");
 			Assertions.assertEquals("A256KW", details.alg);
 			Assertions.assertEquals("AAAA", details.vendorMembers.get("org.example.salt"));
 			Assertions.assertEquals(3L, details.vendorMembers.get("org.example.iterations"));
-			seeds.removeRecipient("org.example.key");
-			Assertions.assertTrue(seeds.recipientDetails().isEmpty());
+			payload.removeRecipient("org.example.key");
+			Assertions.assertTrue(payload.recipientDetails().isEmpty());
 		}
 	}
 
 	@Test
 	@DisplayName("seed id encoding is strict")
 	void testSeedIdEncoding() {
-		Assertions.assertEquals(SPEC_INITIAL_SEED_ID, UvfSeeds.decodeSeedId("DU3kfQ"));
-		Assertions.assertEquals("DU3kfQ", UvfSeeds.encodeSeedId(SPEC_INITIAL_SEED_ID));
-		Assertions.assertEquals("csxekw", UvfSeeds.encodeSeedId(TEST_SEED_ID));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfSeeds.decodeSeedId("DU3k"));
-		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfSeeds.decodeSeedId("DU3kfR"), "non-zero trailing bits");
-		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfSeeds.decodeSeedId("DU3kfQ=="), "padding");
+		Assertions.assertEquals(SPEC_INITIAL_SEED_ID, UvfPayload.decodeSeedId("DU3kfQ"));
+		Assertions.assertEquals("DU3kfQ", UvfPayload.encodeSeedId(SPEC_INITIAL_SEED_ID));
+		Assertions.assertEquals("csxekw", UvfPayload.encodeSeedId(TEST_SEED_ID));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfPayload.decodeSeedId("DU3k"));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfPayload.decodeSeedId("DU3kfR"), "non-zero trailing bits");
+		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfPayload.decodeSeedId("DU3kfQ=="), "padding");
 	}
 
 	@Test
 	@DisplayName("subkey derivation vector")
 	void testSubkey() {
-		try (UvfSeeds seeds = testSeeds(); DestroyableSecretKey subkey = seeds.subKey(TEST_SEED_ID, 32, "fileHeader".getBytes(StandardCharsets.US_ASCII), "AES")) {
+		try (UvfPayload payload = testPayload(); DestroyableSecretKey subkey = payload.subKey(TEST_SEED_ID, 32, "fileHeader".getBytes(StandardCharsets.US_ASCII), "AES")) {
 			Assertions.assertEquals("PwnW2t/pK9dmzc+GTLdBSaB8ilcwsTq4sYOeiyo3cpU=", Base64.getEncoder().encodeToString(subkey.getEncoded()));
 		}
 	}
@@ -159,35 +159,35 @@ class UvfSeedsTest {
 	@Test
 	@DisplayName("root dir id vector")
 	void testRootDirId() {
-		try (UvfSeeds seeds = testSeeds()) {
-			Assertions.assertEquals("24UBEDeGu5taq7U4GqyA0MXUXb9HTYS6p3t9vvHGJAc=", Base64.getEncoder().encodeToString(seeds.rootDirId()));
+		try (UvfPayload payload = testPayload()) {
+			Assertions.assertEquals("24UBEDeGu5taq7U4GqyA0MXUXb9HTYS6p3t9vvHGJAc=", Base64.getEncoder().encodeToString(payload.rootDirId()));
 		}
-		Assertions.assertEquals("5WEGzwKkAHPwVSjT2Brr3P3zLz7oMiNpMn/qBvht7eM=", Base64.getEncoder().encodeToString(UvfSeeds.fromDecryptedPayload(SPEC_PAYLOAD).rootDirId()));
+		Assertions.assertEquals("5WEGzwKkAHPwVSjT2Brr3P3zLz7oMiNpMn/qBvht7eM=", Base64.getEncoder().encodeToString(UvfPayload.parse(SPEC_PAYLOAD).rootDirId()));
 	}
 
 	@Test
 	@DisplayName("unknown seed")
 	void testUnknownSeed() {
-		try (UvfSeeds seeds = testSeeds()) {
-			Assertions.assertThrows(IllegalArgumentException.class, () -> seeds.subKey(42, 32, new byte[0], "AES"));
+		try (UvfPayload payload = testPayload()) {
+			Assertions.assertThrows(IllegalArgumentException.class, () -> payload.subKey(42, 32, new byte[0], "AES"));
 		}
 	}
 
 	@Test
 	@DisplayName("add seed derives its id and redraws on collision")
 	void testAddSeed() {
-		try (UvfSeeds seeds = testSeeds()) {
-			int newId = seeds.addSeed(SecureRandomMock.PRNG_RANDOM);
+		try (UvfPayload payload = testPayload()) {
+			int newId = payload.addSeed(SecureRandomMock.PRNG_RANDOM);
 			Assertions.assertNotEquals(TEST_SEED_ID, newId);
-			Assertions.assertEquals(newId, seeds.latestSeedId());
-			Assertions.assertEquals(TEST_SEED_ID, seeds.initialSeedId());
-			Assertions.assertEquals(2, seeds.seedIds().size());
-			UvfSeeds reparsed = UvfSeeds.fromDecryptedPayload(seeds.toDecryptedPayload());
+			Assertions.assertEquals(newId, payload.latestSeedId());
+			Assertions.assertEquals(TEST_SEED_ID, payload.initialSeedId());
+			Assertions.assertEquals(2, payload.seedIds().size());
+			UvfPayload reparsed = UvfPayload.parse(payload.serialize());
 			Assertions.assertEquals(newId, reparsed.latestSeedId());
-			Assertions.assertArrayEquals(seeds.subKey(newId, 32, new byte[0], "AES").getEncoded(), reparsed.subKey(newId, 32, new byte[0], "AES").getEncoded());
+			Assertions.assertArrayEquals(payload.subKey(newId, 32, new byte[0], "AES").getEncoded(), reparsed.subKey(newId, 32, new byte[0], "AES").getEncoded());
 		}
 		// a random source that first yields the existing seed (same id, same value: no-op) and then a different seed
-		try (UvfSeeds seeds = testSeeds()) {
+		try (UvfPayload payload = testPayload()) {
 			int[] calls = {0};
 			SecureRandomMock sameSeedFirst = new SecureRandomMock(bytes -> {
 				if (calls[0]++ == 0) {
@@ -196,8 +196,8 @@ class UvfSeedsTest {
 					SecureRandomMock.PRNG_RANDOM.nextBytes(bytes);
 				}
 			});
-			Assertions.assertEquals(TEST_SEED_ID, seeds.addSeed(sameSeedFirst), "re-adding the identical seed yields the identical entry");
-			Assertions.assertEquals(1, seeds.seedIds().size());
+			Assertions.assertEquals(TEST_SEED_ID, payload.addSeed(sameSeedFirst), "re-adding the identical seed yields the identical entry");
+			Assertions.assertEquals(1, payload.seedIds().size());
 		}
 	}
 
@@ -208,48 +208,48 @@ class UvfSeedsTest {
 	@Test
 	@DisplayName("nameShorteningThreshold is optional, parsed and serialized")
 	void testNameShorteningThreshold() {
-		Assertions.assertEquals(NameShortener.DISABLED, UvfSeeds.fromDecryptedPayload(SPEC_PAYLOAD).nameShorteningThreshold());
-		UvfSeeds explicitlyDisabled = UvfSeeds.fromDecryptedPayload(specPayloadWithThreshold("-1"));
+		Assertions.assertEquals(NameShortener.DISABLED, UvfPayload.parse(SPEC_PAYLOAD).nameShorteningThreshold());
+		UvfPayload explicitlyDisabled = UvfPayload.parse(specPayloadWithThreshold("-1"));
 		Assertions.assertEquals(NameShortener.DISABLED, explicitlyDisabled.nameShorteningThreshold());
-		Assertions.assertEquals(JsonParser.parseString(SPEC_PAYLOAD), JsonParser.parseString(explicitlyDisabled.toDecryptedPayload()), "-1 is the same as absent");
+		Assertions.assertEquals(JsonParser.parseString(SPEC_PAYLOAD), JsonParser.parseString(explicitlyDisabled.serialize()), "-1 is the same as absent");
 
-		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(specPayloadWithThreshold("220"));
-		Assertions.assertEquals(220, seeds.nameShorteningThreshold());
-		Assertions.assertEquals(Collections.singleton("org.example.customfield"), seeds.vendorMembers().keySet(), "not a vendor member");
-		Assertions.assertEquals(JsonParser.parseString(specPayloadWithThreshold("220")), JsonParser.parseString(seeds.toDecryptedPayload()));
+		UvfPayload payload = UvfPayload.parse(specPayloadWithThreshold("220"));
+		Assertions.assertEquals(220, payload.nameShorteningThreshold());
+		Assertions.assertEquals(Collections.singleton("org.example.customfield"), payload.vendorMembers().keySet(), "not a vendor member");
+		Assertions.assertEquals(JsonParser.parseString(specPayloadWithThreshold("220")), JsonParser.parseString(payload.serialize()));
 
-		try (UvfSeeds created = UvfSeeds.create(SecureRandomMock.PRNG_RANDOM, NameShortener.MIN_UVF_THRESHOLD)) {
+		try (UvfPayload created = UvfPayload.create(SecureRandomMock.PRNG_RANDOM, NameShortener.MIN_UVF_THRESHOLD)) {
 			Assertions.assertEquals(46, created.nameShorteningThreshold());
 		}
-		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfSeeds.create(SecureRandomMock.PRNG_RANDOM, 45));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> UvfPayload.create(SecureRandomMock.PRNG_RANDOM, 45));
 	}
 
 	@ParameterizedTest(name = "nameShorteningThreshold {0} is rejected")
 	@ValueSource(strings = {"0", "45", "-2", "220.5", "\"220\"", "true", "null", "[220]", "4294967516"})
 	void testInvalidNameShorteningThreshold(String jsonValue) {
-		String payload = specPayloadWithThreshold(jsonValue);
-		Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfSeeds.fromDecryptedPayload(payload));
+		String input = specPayloadWithThreshold(jsonValue);
+		Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfPayload.parse(input));
 	}
 
 	@Test
 	@DisplayName("create")
 	void testCreate() {
-		try (UvfSeeds seeds = UvfSeeds.create(SecureRandomMock.PRNG_RANDOM, NameShortener.DISABLED)) {
-			Assertions.assertEquals(seeds.initialSeedId(), seeds.latestSeedId());
-			Assertions.assertEquals(1, seeds.seedIds().size());
-			Assertions.assertTrue(seeds.vendorMembers().isEmpty());
-			Assertions.assertTrue(seeds.recipientDetails().isEmpty());
-			Assertions.assertEquals(32, seeds.rootDirId().length);
+		try (UvfPayload payload = UvfPayload.create(SecureRandomMock.PRNG_RANDOM, NameShortener.DISABLED)) {
+			Assertions.assertEquals(payload.initialSeedId(), payload.latestSeedId());
+			Assertions.assertEquals(1, payload.seedIds().size());
+			Assertions.assertTrue(payload.vendorMembers().isEmpty());
+			Assertions.assertTrue(payload.recipientDetails().isEmpty());
+			Assertions.assertEquals(32, payload.rootDirId().length);
 		}
 	}
 
 	@Test
 	@DisplayName("destroy")
 	void testDestroy() {
-		UvfSeeds seeds = testSeeds();
-		seeds.destroy();
-		Assertions.assertTrue(seeds.isDestroyed());
-		Assertions.assertThrows(IllegalStateException.class, seeds::rootDirId);
+		UvfPayload payload = testPayload();
+		payload.destroy();
+		Assertions.assertTrue(payload.isDestroyed());
+		Assertions.assertThrows(IllegalStateException.class, payload::rootDirId);
 	}
 
 	@ParameterizedTest(name = "malformed payload is rejected: {0}")
@@ -276,7 +276,7 @@ class UvfSeedsTest {
 			"{\"fileFormat\":\"AES-256-GCM-32k\",\"nameFormat\":\"AES-SIV-512-B64URL\",\"kdf\":\"HKDF-SHA512\",\"kdfSalt\":\"NIlr89R7FhochyP4yuXZmDqCnQ0dBB3UZ2D-6oiIjr8\",\"initialSeed\":\"DU3kfQ\",\"latestSeed\":\"DU3kfQ\",\"seeds\":{\"DU3kfQ\":\"ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs\"},\"recipientDetails\":{\"com.example.key\":\"A256KW\"}}" //
 	})
 	void testMalformedPayload(String json) {
-		Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfSeeds.fromDecryptedPayload(json));
+		Assertions.assertThrows(VaultConfigLoadException.class, () -> UvfPayload.parse(json));
 	}
 
 }

@@ -122,12 +122,12 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 	}
 
 	private UvfUnlockedVault unlock(OctetSequenceKey key, SecureRandom csprng) throws VaultKeyInvalidException, VaultConfigLoadException {
-		UvfSeeds seeds = decryptAndValidate(key);
+		UvfPayload payload = decryptAndValidate(key);
 		try {
-			ECKey recoveryKey = recoveryPublicKey(seeds);
-			return new UvfVault(seeds, jwe.getHeader(), encoded, key, recoveryKey, csprng);
+			ECKey recoveryKey = recoveryPublicKey(payload);
+			return new UvfVault(payload, jwe.getHeader(), encoded, key, recoveryKey, csprng);
 		} catch (RuntimeException e) {
-			seeds.destroy();
+			payload.destroy();
 			throw e;
 		}
 	}
@@ -137,12 +137,12 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 		requireRecipient(RECOVERY_KEY_KID);
 		// the public key is only known after decryption, but nimbus' ECDH decrypter only needs the private part; the pair is completed from the payload afterwards
 		ECKey privateKey = new ECKey.Builder(curveOf(recoveryKey), publicKeyPlaceholder(recoveryKey)).privateKey(recoveryKey).keyID(RECOVERY_KEY_KID).build();
-		UvfSeeds seeds = decryptAndValidate(privateKey);
+		UvfPayload payload = decryptAndValidate(privateKey);
 		try {
-			ECKey keyPair = new ECKey.Builder(recoveryPublicKey(seeds)).privateKey(recoveryKey).build();
-			return new UvfVault(seeds, jwe.getHeader(), encoded, null, keyPair, csprng); // retains the key pair for serializedRecoveryKey()
+			ECKey keyPair = new ECKey.Builder(recoveryPublicKey(payload)).privateKey(recoveryKey).build();
+			return new UvfVault(payload, jwe.getHeader(), encoded, null, keyPair, csprng); // retains the key pair for serializedRecoveryKey()
 		} catch (RuntimeException e) {
-			seeds.destroy();
+			payload.destroy();
 			throw e;
 		}
 	}
@@ -158,24 +158,24 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 	}
 
 	// decrypts a fresh copy of the JWE (a JWE object can be decrypted only once), then validates recipients and seed pins as required by the specification
-	private UvfSeeds decryptAndValidate(JWK key) throws VaultKeyInvalidException, VaultConfigLoadException {
-		byte[] payload = UvfMetadataCodec.decrypt(UvfMetadataCodec.parse(json), key);
-		UvfSeeds seeds;
+	private UvfPayload decryptAndValidate(JWK key) throws VaultKeyInvalidException, VaultConfigLoadException {
+		byte[] plaintext = UvfMetadataCodec.decrypt(UvfMetadataCodec.parse(json), key);
+		UvfPayload payload;
 		try {
-			seeds = UvfSeeds.fromDecryptedPayload(new String(payload, StandardCharsets.UTF_8));
+			payload = UvfPayload.parse(new String(plaintext, StandardCharsets.UTF_8));
 		} finally {
-			Arrays.fill(payload, (byte) 0x00);
+			Arrays.fill(plaintext, (byte) 0x00);
 		}
 		try {
-			UvfMetadataCodec.validateRecipients(jwe, seeds.recipientDetails());
+			UvfMetadataCodec.validateRecipients(jwe, payload.recipientDetails());
 			for (byte[] digest : pinnedSeedDigests) {
-				if (!seeds.hasSeedWithDigest(digest)) {
+				if (!payload.hasSeedWithDigest(digest)) {
 					throw new VaultRollbackException("vault.uvf lacks a previously seen seed, it may be outdated or forged");
 				}
 			}
-			return seeds;
+			return payload;
 		} catch (RuntimeException e) {
-			seeds.destroy();
+			payload.destroy();
 			throw e;
 		}
 	}
@@ -189,8 +189,8 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 	}
 
 	// the recovery key's public key is committed in the payload; without it the vault could not be re-encrypted
-	private static ECKey recoveryPublicKey(UvfSeeds seeds) throws VaultConfigLoadException {
-		UvfSeeds.RecipientDetails details = seeds.recipientDetails().get(RECOVERY_KEY_KID);
+	private static ECKey recoveryPublicKey(UvfPayload payload) throws VaultConfigLoadException {
+		UvfPayload.RecipientDetails details = payload.recipientDetails().get(RECOVERY_KEY_KID);
 		if (details == null || details.jwk == null) {
 			throw new VaultConfigLoadException("Recovery key entry lacks its public key");
 		}

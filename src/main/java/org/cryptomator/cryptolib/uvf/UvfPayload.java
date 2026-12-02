@@ -25,7 +25,7 @@ import java.util.TreeSet;
  * <p>
  * Seed ids are derived from the seeds ({@code kdf(seed, 32, "seedDigest")[0..4]}) and verified on parsing.
  */
-final class UvfSeeds implements Destroyable, AutoCloseable {
+final class UvfPayload implements Destroyable, AutoCloseable {
 
 	private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
 	private static final Base64.Decoder BASE64URL_DECODER = Base64.getUrlDecoder();
@@ -73,7 +73,7 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	 * @param unknownMembers All members cryptolib does not interpret, vendor-specific or not
 	 * @throws IllegalArgumentException If the arguments are inconsistent or a seed id does not match its seed
 	 */
-	UvfSeeds(Map<Integer, byte[]> seeds, byte[] kdfSalt, int initialSeedId, int latestSeedId, int nameShorteningThreshold, Map<String, RecipientDetails> recipientDetails, Map<String, Json> unknownMembers) {
+	UvfPayload(Map<Integer, byte[]> seeds, byte[] kdfSalt, int initialSeedId, int latestSeedId, int nameShorteningThreshold, Map<String, RecipientDetails> recipientDetails, Map<String, Json> unknownMembers) {
 		this.nameShorteningThreshold = UvfNameShortener.requireValidThreshold(nameShorteningThreshold);
 		if (kdfSalt.length != Constants.KDF_SALT_LEN) {
 			throw new IllegalArgumentException(String.format("kdfSalt must be %s bytes", Constants.KDF_SALT_LEN));
@@ -108,10 +108,10 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	/**
 	 * @param csprng Source of randomness
 	 * @param nameShorteningThreshold The vault's name shortening threshold, see {@link NameShortener#uvf(int)}
-	 * @return Seeds for a new vault: a fresh salt and one seed, no recipients yet
+	 * @return The payload of a new vault: a fresh salt and one seed, no recipients yet
 	 * @throws IllegalArgumentException If the threshold is invalid
 	 */
-	static UvfSeeds create(SecureRandom csprng, int nameShorteningThreshold) {
+	static UvfPayload create(SecureRandom csprng, int nameShorteningThreshold) {
 		UvfNameShortener.requireValidThreshold(nameShorteningThreshold);
 		byte[] kdfSalt = new byte[Constants.KDF_SALT_LEN];
 		csprng.nextBytes(kdfSalt);
@@ -119,7 +119,7 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 		csprng.nextBytes(seed);
 		try {
 			int seedId = seedId(kdfSalt, seed);
-			return new UvfSeeds(Collections.singletonMap(seedId, seed), kdfSalt, seedId, seedId, nameShorteningThreshold, Collections.emptyMap(), Collections.emptyMap());
+			return new UvfPayload(Collections.singletonMap(seedId, seed), kdfSalt, seedId, seedId, nameShorteningThreshold, Collections.emptyMap(), Collections.emptyMap());
 		} finally {
 			Arrays.fill(seed, (byte) 0x00);
 			Arrays.fill(kdfSalt, (byte) 0x00);
@@ -146,10 +146,10 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 
 	/**
 	 * @param json The decrypted JWE payload
-	 * @return The parsed seeds
+	 * @return The parsed payload
 	 * @throws VaultConfigLoadException If the payload is malformed, declares unsupported formats, or a seed id does not match its seed
 	 */
-	static UvfSeeds fromDecryptedPayload(String json) throws VaultConfigLoadException {
+	static UvfPayload parse(String json) throws VaultConfigLoadException {
 		try {
 			Json root = JsonCodec.parse(json);
 			if (!(root instanceof Json.Obj)) {
@@ -177,7 +177,7 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 					unknownMembers.put(entry.getKey(), entry.getValue());
 				}
 			}
-			return new UvfSeeds(seeds, kdfSalt, initialSeed, latestSeed, nameShorteningThreshold, recipientDetails, unknownMembers);
+			return new UvfPayload(seeds, kdfSalt, initialSeed, latestSeed, nameShorteningThreshold, recipientDetails, unknownMembers);
 		} catch (JsonCodec.SyntaxException | Json.ValueException e) {
 			throw new VaultConfigLoadException("Malformed vault metadata: " + e.getMessage(), e);
 		} catch (IllegalArgumentException e) {
@@ -216,7 +216,7 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	/**
 	 * @return The JSON payload to encrypt into {@code vault.uvf}
 	 */
-	String toDecryptedPayload() {
+	String serialize() {
 		assertNotDestroyed();
 		Map<String, Object> root = new LinkedHashMap<>();
 		root.put(Constants.FILE_FORMAT_FIELD, Constants.FILE_FORMAT);
