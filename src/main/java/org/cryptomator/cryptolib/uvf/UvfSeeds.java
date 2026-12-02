@@ -1,10 +1,11 @@
 package org.cryptomator.cryptolib.uvf;
 
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.NameShortener;
 import org.cryptomator.cryptolib.api.VaultConfigLoadException;
 import org.cryptomator.cryptolib.common.DestroyableSecretKey;
 import org.cryptomator.cryptolib.common.HKDFHelper;
-import org.cryptomator.cryptolib.internal.json.Json;
+import org.cryptomator.cryptolib.internal.json.JsonCodec;
 import org.jspecify.annotations.Nullable;
 
 import javax.security.auth.Destroyable;
@@ -20,7 +21,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The decrypted payload of {@code vault.uvf}: the vault's seeds, KDF salt, formats, name shortening threshold and recipient details, plus any fields cryptolib does not interpret.
+ * The decrypted payload of {@code vault.uvf}: the vault's seeds, KDF salt, formats, name shortening threshold and recipient details, plus any members cryptolib does not interpret.
  * <p>
  * Seed ids are derived from the seeds ({@code kdf(seed, 32, "seedDigest")[0..4]}) and verified on parsing.
  */
@@ -42,12 +43,12 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 
 		final String alg;
 		final @Nullable Map<String, @Nullable Object> jwk;
-		final Map<String, @Nullable Object> vendorFields;
+		final Map<String, @Nullable Object> vendorMembers;
 
-		RecipientDetails(String alg, @Nullable Map<String, @Nullable Object> jwk, Map<String, @Nullable Object> vendorFields) {
+		RecipientDetails(String alg, @Nullable Map<String, @Nullable Object> jwk, Map<String, @Nullable Object> vendorMembers) {
 			this.alg = alg;
 			this.jwk = jwk == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(jwk));
-			this.vendorFields = Collections.unmodifiableMap(new LinkedHashMap<>(vendorFields));
+			this.vendorMembers = Collections.unmodifiableMap(new LinkedHashMap<>(vendorMembers));
 		}
 
 	}
@@ -58,10 +59,21 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	private int latestSeedId;
 	private final int nameShorteningThreshold;
 	private final Map<String, RecipientDetails> recipientDetails = new LinkedHashMap<>();
-	private final Map<String, Json> customFields;
+	private final Map<String, Json> vendorMembers = new LinkedHashMap<>(); // members named in reverse domain name notation, managed by the application
+	private final Map<String, Json> otherMembers = new LinkedHashMap<>(); // any other unknown member, e.g. of a later specification: carried over as is
 	private boolean destroyed = false;
 
-	UvfSeeds(Map<Integer, byte[]> seeds, byte[] kdfSalt, int initialSeedId, int latestSeedId, int nameShorteningThreshold, Map<String, RecipientDetails> recipientDetails, Map<String, Json> customFields) {
+	/**
+	 * @param seeds The seeds by id
+	 * @param kdfSalt The KDF salt
+	 * @param initialSeedId The id of the initial seed
+	 * @param latestSeedId The id of the latest seed
+	 * @param nameShorteningThreshold The name shortening threshold, see {@link NameShortener#uvf(int)}
+	 * @param recipientDetails The recipient details by kid
+	 * @param unknownMembers All members cryptolib does not interpret, vendor-specific or not
+	 * @throws IllegalArgumentException If the arguments are inconsistent or a seed id does not match its seed
+	 */
+	UvfSeeds(Map<Integer, byte[]> seeds, byte[] kdfSalt, int initialSeedId, int latestSeedId, int nameShorteningThreshold, Map<String, RecipientDetails> recipientDetails, Map<String, Json> unknownMembers) {
 		this.nameShorteningThreshold = UvfNameShortener.requireValidThreshold(nameShorteningThreshold);
 		if (kdfSalt.length != Constants.KDF_SALT_LEN) {
 			throw new IllegalArgumentException(String.format("kdfSalt must be %s bytes", Constants.KDF_SALT_LEN));
@@ -88,7 +100,9 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 		this.initialSeedId = initialSeedId;
 		this.latestSeedId = latestSeedId;
 		this.recipientDetails.putAll(recipientDetails);
-		this.customFields = new LinkedHashMap<>(customFields);
+		for (Map.Entry<String, Json> member : unknownMembers.entrySet()) {
+			(VendorMap.isVendorName(member.getKey()) ? vendorMembers : otherMembers).put(member.getKey(), member.getValue());
+		}
 	}
 
 	/**
@@ -137,66 +151,63 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	 */
 	static UvfSeeds fromDecryptedPayload(String json) throws VaultConfigLoadException {
 		try {
-			Json parsed = Json.parse(json);
-			if (!(parsed instanceof Json.Obj)) {
+			Json root = JsonCodec.parse(json);
+			if (!(root instanceof Json.Obj)) {
 				throw new VaultConfigLoadException("Vault metadata is not a JSON object");
 			}
-			Json.Obj root = (Json.Obj) parsed;
 			requireFormat(root, Constants.FILE_FORMAT_FIELD, Constants.FILE_FORMAT);
 			requireFormat(root, Constants.NAME_FORMAT_FIELD, Constants.NAME_FORMAT);
 			requireFormat(root, Constants.KDF_FIELD, Constants.KDF);
-			byte[] kdfSalt = decodeStrict(root.getString(Constants.KDF_SALT_FIELD));
-			int initialSeed = decodeSeedId(root.getString(Constants.INITIAL_SEED_FIELD));
-			int latestSeed = decodeSeedId(root.getString(Constants.LATEST_SEED_FIELD));
-			Json.Obj seedsObject = root.getObj(Constants.SEEDS_FIELD);
+			byte[] kdfSalt = decodeStrict(root.get(Constants.KDF_SALT_FIELD).asString());
+			int initialSeed = decodeSeedId(root.get(Constants.INITIAL_SEED_FIELD).asString());
+			int latestSeed = decodeSeedId(root.get(Constants.LATEST_SEED_FIELD).asString());
 			Map<Integer, byte[]> seeds = new LinkedHashMap<>();
-			for (String seedId : seedsObject.members().keySet()) {
-				seeds.put(decodeSeedId(seedId), decodeStrict(seedsObject.getString(seedId)));
+			for (Map.Entry<String, Json> entry : root.get(Constants.SEEDS_FIELD).asMap().entrySet()) {
+				seeds.put(decodeSeedId(entry.getKey()), decodeStrict(entry.getValue().asString()));
 			}
 			// the optional field must be an integer; its range is checked by the constructor
-			int nameShorteningThreshold = root.get(Constants.NAME_SHORTENING_THRESHOLD_FIELD) == null ? NameShortener.DISABLED : root.getInt(Constants.NAME_SHORTENING_THRESHOLD_FIELD);
+			int nameShorteningThreshold = root.tryGet(Constants.NAME_SHORTENING_THRESHOLD_FIELD).map(Json::asInt).orElse(NameShortener.DISABLED);
 			Map<String, RecipientDetails> recipientDetails = new LinkedHashMap<>();
-			for (Map.Entry<String, Json> entry : root.getObj(Constants.RECIPIENT_DETAILS_FIELD).members().entrySet()) {
+			for (Map.Entry<String, Json> entry : root.get(Constants.RECIPIENT_DETAILS_FIELD).asMap().entrySet()) {
 				recipientDetails.put(entry.getKey(), parseRecipientDetails(entry.getKey(), entry.getValue()));
 			}
-			Map<String, Json> customFields = new LinkedHashMap<>();
-			for (Map.Entry<String, Json> entry : root.members().entrySet()) {
+			Map<String, Json> unknownMembers = new LinkedHashMap<>();
+			for (Map.Entry<String, Json> entry : root.asMap().entrySet()) {
 				if (!KNOWN_FIELDS.contains(entry.getKey())) {
-					customFields.put(entry.getKey(), entry.getValue());
+					unknownMembers.put(entry.getKey(), entry.getValue());
 				}
 			}
-			return new UvfSeeds(seeds, kdfSalt, initialSeed, latestSeed, nameShorteningThreshold, recipientDetails, customFields);
-		} catch (Json.ParseException e) {
+			return new UvfSeeds(seeds, kdfSalt, initialSeed, latestSeed, nameShorteningThreshold, recipientDetails, unknownMembers);
+		} catch (JsonCodec.SyntaxException | Json.ValueException e) {
 			throw new VaultConfigLoadException("Malformed vault metadata: " + e.getMessage(), e);
 		} catch (IllegalArgumentException e) {
 			throw new VaultConfigLoadException("Malformed vault metadata", e);
 		}
 	}
 
-	private static RecipientDetails parseRecipientDetails(String kid, Json json) throws VaultConfigLoadException, Json.ParseException {
+	private static RecipientDetails parseRecipientDetails(String kid, Json json) throws VaultConfigLoadException {
 		if (!(json instanceof Json.Obj)) {
 			throw new VaultConfigLoadException("Invalid recipient details for " + kid);
 		}
-		Json.Obj object = (Json.Obj) json;
-		String alg = object.getString(JsonKey.ALG);
+		String alg = json.get(JsonKey.ALG).asString();
 		Map<String, @Nullable Object> jwk = null;
-		Json jwkJson = object.get(JsonKey.JWK);
+		Json jwkJson = json.tryGet(JsonKey.JWK).orElse(null);
 		if (jwkJson instanceof Json.Obj) {
 			jwk = ((Json.Obj) jwkJson).toJava();
 		} else if (jwkJson != null) {
 			throw new VaultConfigLoadException("Invalid jwk in recipient details for " + kid);
 		}
-		Map<String, @Nullable Object> vendorFields = new LinkedHashMap<>();
-		for (Map.Entry<String, Json> member : object.members().entrySet()) {
+		Map<String, @Nullable Object> vendorMembers = new LinkedHashMap<>();
+		for (Map.Entry<String, Json> member : json.asMap().entrySet()) {
 			if (!JsonKey.ALG.equals(member.getKey()) && !JsonKey.JWK.equals(member.getKey())) {
-				vendorFields.put(member.getKey(), member.getValue().toJava());
+				vendorMembers.put(member.getKey(), member.getValue().toJava());
 			}
 		}
-		return new RecipientDetails(alg, jwk, vendorFields);
+		return new RecipientDetails(alg, jwk, vendorMembers);
 	}
 
-	private static void requireFormat(Json.Obj root, String field, String expected) throws VaultConfigLoadException, Json.ParseException {
-		String actual = root.getString(field);
+	private static void requireFormat(Json root, String field, String expected) throws VaultConfigLoadException {
+		String actual = root.get(field).asString();
 		if (!expected.equals(actual)) {
 			throw new VaultConfigLoadException("Unsupported " + field + ": " + actual);
 		}
@@ -229,12 +240,13 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 			if (entry.getValue().jwk != null) {
 				details.put(JsonKey.JWK, entry.getValue().jwk);
 			}
-			details.putAll(entry.getValue().vendorFields);
+			details.putAll(entry.getValue().vendorMembers);
 			detailsObject.put(entry.getKey(), details);
 		}
 		root.put(Constants.RECIPIENT_DETAILS_FIELD, detailsObject);
-		root.putAll(customFields);
-		return Json.of(root).serialize();
+		root.putAll(otherMembers);
+		root.putAll(vendorMembers);
+		return JsonCodec.serialize(Json.of(root));
 	}
 
 	// base64url without padding, rejecting padding characters, foreign characters and non-zero trailing bits
@@ -328,14 +340,10 @@ final class UvfSeeds implements Destroyable, AutoCloseable {
 	}
 
 	/**
-	 * @return Unknown payload fields as plain Java objects (String, Long, Double, Boolean, List, Map, null)
+	 * @return The vendor-specific payload members. This is the map itself, not a copy: {@link UvfVault} exposes it through a {@link VendorMap}, which keeps other names out.
 	 */
-	Map<String, @Nullable Object> customFields() {
-		Map<String, @Nullable Object> result = new LinkedHashMap<>();
-		for (Map.Entry<String, Json> entry : customFields.entrySet()) {
-			result.put(entry.getKey(), entry.getValue().toJava());
-		}
-		return Collections.unmodifiableMap(result);
+	Map<String, Json> vendorMembers() {
+		return vendorMembers;
 	}
 
 	/**

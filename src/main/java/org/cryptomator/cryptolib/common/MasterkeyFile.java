@@ -1,7 +1,7 @@
 package org.cryptomator.cryptolib.common;
 
-import org.cryptomator.cryptolib.internal.json.Json;
-import org.jspecify.annotations.Nullable;
+import org.cryptomator.cryptolib.api.Json;
+import org.cryptomator.cryptolib.internal.json.JsonCodec;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -37,31 +37,31 @@ public class MasterkeyFile {
 
 	public static MasterkeyFile read(Reader reader) throws IOException {
 		try {
-			Json json = Json.parse(reader);
+			Json json = JsonCodec.parse(reader);
 			if (json == Json.Null.INSTANCE) {
 				throw new IOException("JSON EOF");
 			} else if (!(json instanceof Json.Obj)) {
 				throw new IOException("Unreadable JSON");
 			}
-			Json.Obj object = (Json.Obj) json;
+			// tryGet(…).flatMap(Json::tryValue): a missing member and a null member are both "unset"
 			MasterkeyFile result = new MasterkeyFile();
-			result.version = object.getInt(JsonKey.VERSION, 0);
-			result.scryptSalt = base64Decode(object.getString(JsonKey.SCRYPT_SALT, null));
-			result.scryptCostParam = object.getInt(JsonKey.SCRYPT_COST_PARAM, 0);
-			result.scryptBlockSize = object.getInt(JsonKey.SCRYPT_BLOCK_SIZE, 0);
-			result.encMasterKey = base64Decode(object.getString(JsonKey.ENC_MASTER_KEY, null));
-			result.macMasterKey = base64Decode(object.getString(JsonKey.MAC_MASTER_KEY, null));
-			result.versionMac = base64Decode(object.getString(JsonKey.VERSION_MAC, null));
+			result.version = json.tryGet(JsonKey.VERSION).flatMap(Json::tryValue).map(Json::asInt).orElse(0);
+			result.scryptSalt = json.tryGet(JsonKey.SCRYPT_SALT).flatMap(Json::tryValue).map(MasterkeyFile::base64Decode).orElse(null);
+			result.scryptCostParam = json.tryGet(JsonKey.SCRYPT_COST_PARAM).flatMap(Json::tryValue).map(Json::asInt).orElse(0);
+			result.scryptBlockSize = json.tryGet(JsonKey.SCRYPT_BLOCK_SIZE).flatMap(Json::tryValue).map(Json::asInt).orElse(0);
+			result.encMasterKey = json.tryGet(JsonKey.ENC_MASTER_KEY).flatMap(Json::tryValue).map(MasterkeyFile::base64Decode).orElse(null);
+			result.macMasterKey = json.tryGet(JsonKey.MAC_MASTER_KEY).flatMap(Json::tryValue).map(MasterkeyFile::base64Decode).orElse(null);
+			result.versionMac = json.tryGet(JsonKey.VERSION_MAC).flatMap(Json::tryValue).map(MasterkeyFile::base64Decode).orElse(null);
 			return result;
-		} catch (Json.ParseException e) {
+		} catch (JsonCodec.SyntaxException | Json.ValueException e) {
 			throw new IOException("Unreadable JSON", e);
 		} catch (IllegalArgumentException e) {
 			throw new IOException("Invalid JSON content", e);
 		}
 	}
 
-	private static byte @Nullable [] base64Decode(@Nullable String base64) {
-		return base64 == null ? null : BASE64_DECODER.decode(base64);
+	private static byte[] base64Decode(Json base64) {
+		return BASE64_DECODER.decode(base64.asString());
 	}
 
 	public void write(Writer writer) throws IOException {
@@ -73,7 +73,7 @@ public class MasterkeyFile {
 		putBytes(members, JsonKey.ENC_MASTER_KEY, encMasterKey);
 		putBytes(members, JsonKey.MAC_MASTER_KEY, macMasterKey);
 		putBytes(members, JsonKey.VERSION_MAC, versionMac);
-		Json.of(members).write(writer, true);
+		JsonCodec.write(Json.of(members), writer, true);
 	}
 
 	// unset fields are omitted

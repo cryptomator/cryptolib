@@ -12,6 +12,7 @@ import org.cryptomator.cryptolib.api.UvfKeyEncryptionKey;
 import org.cryptomator.cryptolib.api.UvfLockedVault;
 import org.cryptomator.cryptolib.api.UvfRecoveryKey;
 import org.cryptomator.cryptolib.api.UvfUnlockedVault;
+import org.cryptomator.cryptolib.api.UvfVendorMap;
 import org.cryptomator.cryptolib.api.VaultDirectory;
 import org.cryptomator.cryptolib.common.ReseedingSecureRandom;
 import org.cryptomator.cryptolib.internal.AbstractUnlockedVault;
@@ -40,12 +41,14 @@ import java.util.Set;
 public final class UvfVault extends AbstractUnlockedVault implements UvfUnlockedVault {
 
 	private final UvfSeeds seeds;
-	private final JWEHeader protectedHeader;
+	private final JWEHeader protectedHeader; // as read or created; its vendor-specific parameters are replaced by vendorHeaderParams when serializing
 	private final SecureRandom csprng;
 	private final SecureRandom random;
 	private final UvfContentCodec codec;
 	private final UvfNames names;
 	private final NameShortener nameShortener;
+	private final UvfVendorMap vendorPayloadMembers; // live view of the seeds' vendor members
+	private final UvfVendorMap vendorHeaderParams;
 	private @Nullable OctetSequenceKey keyEncryptionKey; // password-derived or member key, null after recovery until set
 	private @Nullable ECKey recoveryKey; // public key, plus the private part if set as key pair or recovered with it
 	private byte @Nullable [] serialized; // the last serialization (or the file the vault was unlocked from) while nothing changed, else null
@@ -76,6 +79,8 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		this.codec = new UvfContentCodec(seeds, random);
 		this.names = new UvfNames(seeds);
 		this.nameShortener = new UvfNameShortener(seeds.nameShorteningThreshold());
+		this.vendorPayloadMembers = new VendorMap(seeds.vendorMembers(), this::beforeConfigChange);
+		this.vendorHeaderParams = new VendorMap(UvfMetadataCodec.vendorHeaderParams(protectedHeader), this::beforeConfigChange);
 	}
 
 	/**
@@ -120,9 +125,10 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		}
 		byte[] result = serialized;
 		if (result == null) {
+			JWEHeader header = UvfMetadataCodec.withVendorParams(protectedHeader, vendorHeaderParams);
 			byte[] payload = seeds.toDecryptedPayload().getBytes(StandardCharsets.UTF_8);
 			try {
-				result = UvfMetadataCodec.serialize(protectedHeader, payload, seeds.recipientDetails(), keyEncryptionKey).getBytes(StandardCharsets.UTF_8);
+				result = UvfMetadataCodec.serialize(header, payload, seeds.recipientDetails(), keyEncryptionKey).getBytes(StandardCharsets.UTF_8);
 				serialized = result;
 			} finally {
 				Arrays.fill(payload, (byte) 0x00);
@@ -133,6 +139,12 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 
 	private void markDirty() {
 		serialized = null;
+	}
+
+	// called by the vendor maps before they change
+	private void beforeConfigChange() {
+		assertNotDestroyed();
+		markDirty();
 	}
 
 	@Override
@@ -150,8 +162,13 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	}
 
 	@Override
-	public Map<String, @Nullable Object> customFields() {
-		return seeds.customFields();
+	public UvfVendorMap vendorPayloadMembers() {
+		return vendorPayloadMembers;
+	}
+
+	@Override
+	public UvfVendorMap vendorHeaderParams() {
+		return vendorHeaderParams;
 	}
 
 	@Override
@@ -208,16 +225,16 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	// derives or copies the key and replaces the recipient entry; the key encryption key is either the password-derived or the member key, so setting one removes the other
 	private void applyKeyEncryptionKey(UvfKeyEncryptionKey keyEncryptionKey) {
 		OctetSequenceKey key;
-		Map<String, Object> vendorFields;
+		Map<String, Object> vendorMembers;
 		SecretKey memberKey = keyEncryptionKey.memberKey();
 		CharSequence password = keyEncryptionKey.password();
 		Argon2Params argon2Params = keyEncryptionKey.argon2Params();
 		if (memberKey != null) {
 			key = new OctetSequenceKey.Builder(memberKey).keyID(keyEncryptionKey.kid()).algorithm(JWEAlgorithm.A256KW).build();
-			vendorFields = Collections.emptyMap();
+			vendorMembers = Collections.emptyMap();
 		} else if (password != null && argon2Params != null) {
-			vendorFields = Argon2Kdf.newHeaderParams(argon2Params, csprng);
-			byte[] kek = Argon2Kdf.deriveKey(password, vendorFields);
+			vendorMembers = Argon2Kdf.newHeaderParams(argon2Params, csprng);
+			byte[] kek = Argon2Kdf.deriveKey(password, vendorMembers);
 			try {
 				key = new OctetSequenceKey.Builder(kek).keyID(keyEncryptionKey.kid()).algorithm(JWEAlgorithm.A256KW).build();
 			} finally {
@@ -228,7 +245,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 		}
 		seeds.removeRecipient(UvfLockedVault.PASSWORD_KID);
 		seeds.removeRecipient(UvfLockedVault.MEMBER_KEY_KID);
-		seeds.putRecipient(key.getKeyID(), new UvfSeeds.RecipientDetails(JWEAlgorithm.A256KW.getName(), null, vendorFields));
+		seeds.putRecipient(key.getKeyID(), new UvfSeeds.RecipientDetails(JWEAlgorithm.A256KW.getName(), null, vendorMembers));
 		this.keyEncryptionKey = key;
 	}
 

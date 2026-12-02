@@ -4,6 +4,7 @@ import org.cryptomator.cryptolib.api.Argon2Params;
 import org.cryptomator.cryptolib.api.Cvf8LockedVault;
 import org.cryptomator.cryptolib.api.Cvf8UnlockedVault;
 import org.cryptomator.cryptolib.api.CvfMasterkey;
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.LockedVault;
 import org.cryptomator.cryptolib.api.NameShortener;
 import org.cryptomator.cryptolib.api.ShortenedVaultNode;
@@ -77,6 +78,8 @@ class PackagedJarIT {
 		String recoveryWords;
 		VaultDirectory root;
 		try (UvfUnlockedVault vault = UvfUnlockedVault.create(CSPRNG, UvfKeyEncryptionKey.password("secret", new Argon2Params(64, 1, 1)), recoveryKey, 220)) {
+			vault.vendorPayloadMembers().put("org.example.field", Json.of(Collections.singletonMap("enabled", true)));
+			vault.vendorHeaderParams().putString("org.example.param", "public");
 			config = vault.serializeConfig();
 			recoveryWords = vault.serializedRecoveryKey();
 			ciphertext = vault.encryptFile("hello".getBytes(StandardCharsets.UTF_8));
@@ -84,6 +87,7 @@ class PackagedJarIT {
 		}
 		LockedVault locked = LockedVault.parse(config);
 		UvfLockedVault uvf = Assertions.assertInstanceOf(UvfLockedVault.class, locked);
+		Assertions.assertEquals("public", uvf.allegedVendorHeaderParams().get("org.example.param").asString());
 		try (UnlockedVault unlocked = uvf.unlock("secret", CSPRNG)) {
 			Assertions.assertEquals(root, unlocked.rootDirectory());
 			Assertions.assertArrayEquals("hello".getBytes(StandardCharsets.UTF_8), unlocked.decryptFile(ciphertext));
@@ -95,6 +99,8 @@ class PackagedJarIT {
 		Map<Integer, byte[]> pins;
 		try (UvfUnlockedVault unlocked = uvf.unlock("secret", CSPRNG)) {
 			pins = unlocked.seedDigests();
+			Assertions.assertTrue(unlocked.vendorPayloadMembers().get("org.example.field").get("enabled").asBoolean());
+			Assertions.assertEquals("public", unlocked.vendorHeaderParams().get("org.example.param").asString());
 		}
 		uvf.requireSeeds(pins.values()).unlock("secret", CSPRNG).close();
 	}

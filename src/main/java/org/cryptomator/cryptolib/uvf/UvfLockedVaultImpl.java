@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.OctetSequenceKey;
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.UnsupportedVaultFormatException;
 import org.cryptomator.cryptolib.api.UvfLockedVault;
 import org.cryptomator.cryptolib.api.UvfUnlockedVault;
@@ -84,6 +85,11 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 		} else {
 			return null;
 		}
+	}
+
+	@Override
+	public Map<String, Json> allegedVendorHeaderParams() {
+		return Collections.unmodifiableMap(UvfMetadataCodec.vendorHeaderParams(jwe.getHeader()));
 	}
 
 	@Override

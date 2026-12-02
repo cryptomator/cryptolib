@@ -6,6 +6,7 @@ import javax.crypto.SecretKey;
 import java.security.SecureRandom;
 import java.security.interfaces.ECPrivateKey;
 import java.util.Collection;
+import java.util.Map;
 
 /**
  * A parsed but not yet decrypted {@code vault.uvf} file (Unified Vault Format).
@@ -32,6 +33,12 @@ public interface UvfLockedVault extends LockedVault {
 	 * @return {@link #PASSWORD_KID} or {@link #MEMBER_KEY_KID}, telling the application which secret to ask for; {@code null} if the file has neither entry (unverified)
 	 */
 	@Nullable String keyEncryptionKid();
+
+	/**
+	 * @return The vendor-specific parameters of the protected header, i.e. those named in reverse domain name notation such as {@code com.example.myparam}, by name (unverified until the
+	 * vault is unlocked, see {@link UvfUnlockedVault#vendorHeaderParams()}; unmodifiable)
+	 */
+	Map<String, Json> allegedVendorHeaderParams();
 
 	/**
 	 * Returns a view of this vault that refuses to unlock unless every pinned seed is present, protecting against an outdated or forged {@code vault.uvf}.

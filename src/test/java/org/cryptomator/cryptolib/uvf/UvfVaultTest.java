@@ -12,6 +12,7 @@ import com.nimbusds.jose.util.Base64URL;
 import org.cryptomator.cryptolib.api.Argon2Params;
 import org.cryptomator.cryptolib.api.AuthenticationFailedException;
 import org.cryptomator.cryptolib.api.CryptoException;
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.LockedVault;
 import org.cryptomator.cryptolib.api.NameShortener;
 import org.cryptomator.cryptolib.api.ShortenedVaultNode;
@@ -43,6 +44,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.ReadableByteChannel;
@@ -60,6 +62,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
@@ -423,7 +426,7 @@ class UvfVaultTest {
 			try (UvfUnlockedVault unlocked = locked.unlock("secret", CSPRNG)) {
 				Assertions.assertEquals(220, unlocked.nameShorteningThreshold());
 				Assertions.assertEquals(220, unlocked.nameShortener().threshold());
-				Assertions.assertFalse(unlocked.customFields().containsKey("nameShorteningThreshold"), "not a custom field");
+				Assertions.assertTrue(unlocked.vendorPayloadMembers().isEmpty(), "not a vendor member");
 				unlocked.addSeed();
 				config = unlocked.serializeConfig();
 			}
@@ -592,18 +595,127 @@ class UvfVaultTest {
 		}
 
 		@Test
-		@DisplayName("custom fields are preserved")
-		void testCustomFields() {
+		@DisplayName("vendor payload members can be read, added and removed without a new seed")
+		void testVendorPayloadMembers() {
+			Map<String, Object> grant = new LinkedHashMap<>();
+			grant.put("enabled", true);
+			grant.put("maxWotDepth", -1);
 			byte[] config;
 			try (UvfVault vault = specVault(UvfKeyEncryptionKey.password("secret", CHEAP), UvfRecoveryKey.of((ECPublicKey) ecKeyPair().getPublic()))) {
-				Assertions.assertEquals(42L, vault.customFields().get("org.example.customfield"));
+				Map<String, Json> fields = vault.vendorPayloadMembers();
+				Assertions.assertEquals(Collections.singletonMap("org.example.customfield", Json.of(42)), fields);
+				byte[] before = vault.serializeConfig();
+				fields.put("org.example.customfield", Json.of(42));
+				Assertions.assertArrayEquals(before, vault.serializeConfig(), "an equal value changes nothing");
+				Json value = Json.of(1);
+				Assertions.assertThrows(IllegalArgumentException.class, () -> fields.put("seeds", value));
+				fields.put("org.cryptomator.automaticAccessGrant", Json.of(grant));
 				config = vault.serializeConfig();
+				Assertions.assertFalse(Arrays.equals(before, config));
 			}
-			UvfLockedVault locked = (UvfLockedVault) LockedVault.parse(config);
-			try (UvfUnlockedVault unlocked = locked.unlock("secret", CSPRNG)) {
-				Assertions.assertEquals(42L, unlocked.customFields().get("org.example.customfield"));
+			try (UvfUnlockedVault unlocked = ((UvfLockedVault) LockedVault.parse(config)).unlock("secret", CSPRNG)) {
+				Assertions.assertEquals(-1, unlocked.vendorPayloadMembers().get("org.cryptomator.automaticAccessGrant").get("maxWotDepth").asInt());
 				Assertions.assertEquals(UvfSeedsTest.SPEC_INITIAL_SEED_ID, unlocked.initialSeedId());
 				Assertions.assertEquals(UvfSeedsTest.SPEC_LATEST_SEED_ID, unlocked.latestSeedId());
+				unlocked.vendorPayloadMembers().remove("org.example.customfield");
+				config = unlocked.serializeConfig();
+			}
+			try (UvfUnlockedVault unlocked = ((UvfLockedVault) LockedVault.parse(config)).unlock("secret", CSPRNG)) {
+				Assertions.assertEquals(Collections.singletonMap("org.cryptomator.automaticAccessGrant", Json.of(grant)), unlocked.vendorPayloadMembers());
+			}
+		}
+
+		@Test
+		@DisplayName("vendor header parameters are public, alleged before and authenticated after unlocking")
+		void testVendorHeaderParams() {
+			Json canonical = Json.of("https://hub.example.com/vault.uvf");
+			byte[] config;
+			try (UvfUnlockedVault created = UvfUnlockedVault.create(CSPRNG, UvfKeyEncryptionKey.password("secret", CHEAP), UvfRecoveryKey.generate(CSPRNG), NameShortener.DISABLED)) {
+				Assertions.assertTrue(created.vendorHeaderParams().isEmpty());
+				created.vendorHeaderParams().put("org.cryptomator.hub.canonical", canonical);
+				Assertions.assertTrue(created.vendorPayloadMembers().isEmpty(), "separate from the payload");
+				config = created.serializeConfig();
+			}
+			UvfLockedVault locked = (UvfLockedVault) LockedVault.parse(config);
+			Map<String, Json> alleged = locked.allegedVendorHeaderParams();
+			Assertions.assertEquals(Collections.singletonMap("org.cryptomator.hub.canonical", canonical), alleged);
+			Assertions.assertThrows(UnsupportedOperationException.class, alleged::clear);
+
+			JsonObject forgedJwe = JsonParser.parseString(new String(config, UTF_8)).getAsJsonObject();
+			forgedJwe.addProperty("protected", Base64URL.encode("{\"enc\":\"A256GCM\",\"cty\":\"json\",\"crit\":[\"uvf.spec.version\"],\"uvf.spec.version\":1,\"org.cryptomator.hub.canonical\":\"https://evil.example.com\"}").toString());
+			UvfLockedVault forged = (UvfLockedVault) LockedVault.parse(forgedJwe.toString().getBytes(UTF_8));
+			Assertions.assertEquals("https://evil.example.com", forged.allegedVendorHeaderParams().get("org.cryptomator.hub.canonical").asString());
+			Assertions.assertThrows(VaultKeyInvalidException.class, () -> forged.unlock("secret", CSPRNG), "the header is authenticated");
+
+			Json nested = Json.of(Arrays.asList(1, null, Collections.singletonMap("a", 1.5)));
+			try (UvfUnlockedVault unlocked = locked.unlock("secret", CSPRNG)) {
+				Assertions.assertEquals(alleged, unlocked.vendorHeaderParams());
+				Assertions.assertArrayEquals(config, unlocked.serializeConfig(), "unchanged");
+				unlocked.vendorHeaderParams().remove("org.cryptomator.hub.canonical");
+				unlocked.vendorHeaderParams().put("com.example.nested", nested);
+				unlocked.vendorHeaderParams().put("com.example.nothing", Json.Null.INSTANCE);
+				config = unlocked.serializeConfig();
+			}
+			Map<String, Json> expected = new HashMap<>();
+			expected.put("com.example.nested", nested);
+			expected.put("com.example.nothing", Json.Null.INSTANCE);
+			Assertions.assertEquals(expected, ((UvfLockedVault) LockedVault.parse(config)).allegedVendorHeaderParams());
+		}
+
+		@Test
+		@DisplayName("entries that are neither known nor vendor-specific are carried over without being exposed")
+		void testForeignEntries() throws Exception {
+			KeyPair recoveryKey = ecKeyPair();
+			UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": true\n"));
+			seeds.removeRecipient("com.example.vaultpassword");
+			seeds.removeRecipient("com.example.userkey.42");
+			// a parsed header, as after unlocking a file written by another application
+			JWEHeader header = JWEHeader.parse(Base64URL.encode("{\"enc\":\"A256GCM\",\"cty\":\"json\",\"crit\":[\"uvf.spec.version\"],\"uvf.spec.version\":1,\"jku\":\"https://example.com/jwks\",\"uvf.future\":7,\"com.example.param\":\"x\"}"));
+			byte[] config;
+			try (UvfVault vault = new UvfVault(seeds, header, null, null, null, CSPRNG, CSPRNG)) {
+				vault.setKeyEncryptionKey(UvfKeyEncryptionKey.password("secret", CHEAP));
+				vault.setRecoveryKey(UvfRecoveryKey.of((ECPublicKey) recoveryKey.getPublic()));
+				vault.addSeed();
+				config = vault.serializeConfig();
+			}
+			try (UvfUnlockedVault unlocked = ((UvfLockedVault) LockedVault.parse(config)).unlock("secret", CSPRNG)) {
+				Assertions.assertEquals(Collections.singletonMap("com.example.param", Json.of("x")), unlocked.vendorHeaderParams());
+				Assertions.assertEquals(Collections.singleton("org.example.customfield"), unlocked.vendorPayloadMembers().keySet());
+				unlocked.vendorHeaderParams().put("com.example.other", Json.of(true));
+				unlocked.vendorPayloadMembers().clear();
+				config = unlocked.serializeConfig();
+			}
+			JWEObjectJSON jwe = JWEObjectJSON.parse(new String(config, UTF_8));
+			Assertions.assertEquals(URI.create("https://example.com/jwks"), jwe.getHeader().getJWKURL());
+			Assertions.assertEquals(7L, jwe.getHeader().getCustomParam("uvf.future"));
+			Assertions.assertEquals(1L, jwe.getHeader().getCustomParam("uvf.spec.version"));
+			Assertions.assertEquals("x", jwe.getHeader().getCustomParam("com.example.param"));
+			Assertions.assertEquals(true, jwe.getHeader().getCustomParam("com.example.other"));
+			ECKey privateJwk = new ECKey.Builder(Curve.P_384, (ECPublicKey) recoveryKey.getPublic()).privateKey((ECPrivateKey) recoveryKey.getPrivate()).keyID("org.cryptomator.recoverykey").build();
+			jwe.decrypt(new MultiDecrypter(privateJwk, Collections.singleton("uvf.spec.version")));
+			JsonObject payload = JsonParser.parseString(jwe.getPayload().toString()).getAsJsonObject();
+			Assertions.assertTrue(payload.get("futureField").getAsBoolean());
+			Assertions.assertFalse(payload.has("org.example.customfield"));
+		}
+
+		@Test
+		@DisplayName("vendor members of the recipient details other than the Argon2 parameters are not published in the recipient headers")
+		void testRecipientDetailsStayEncrypted() throws Exception {
+			for (UvfKeyEncryptionKey keyEncryptionKey : Arrays.asList(UvfKeyEncryptionKey.password("secret", CHEAP), UvfKeyEncryptionKey.memberKey(new SecretKeySpec(new byte[32], "AES")))) {
+				UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(UvfSeedsTest.SPEC_PAYLOAD);
+				seeds.removeRecipient("com.example.vaultpassword");
+				seeds.removeRecipient("com.example.userkey.42");
+				try (UvfVault vault = UvfVault.create(seeds, keyEncryptionKey, UvfRecoveryKey.generate(CSPRNG), CSPRNG, CSPRNG)) {
+					UvfSeeds.RecipientDetails details = seeds.recipientDetails().get(keyEncryptionKey.kid());
+					Map<String, Object> vendorMembers = new LinkedHashMap<>(details.vendorMembers);
+					vendorMembers.put("com.example.confidential", "s3cret");
+					seeds.putRecipient(keyEncryptionKey.kid(), new UvfSeeds.RecipientDetails(details.alg, null, vendorMembers));
+					String config = new String(vault.serializeConfig(), UTF_8);
+					Assertions.assertFalse(config.contains("com.example.confidential"));
+					UnprotectedHeader header = JWEObjectJSON.parse(config).getRecipients().get(0).getUnprotectedHeader();
+					Assertions.assertEquals(keyEncryptionKey.kid(), header.getKeyID());
+					Assertions.assertEquals(2 + details.vendorMembers.size(), header.getIncludedParams().size(), "kid, alg and for a password the Argon2 parameters");
+				}
 			}
 		}
 
@@ -860,6 +972,9 @@ class UvfVaultTest {
 		Assertions.assertTrue(vault.isDestroyed());
 		Assertions.assertThrows(IllegalStateException.class, vault::rootDirectory);
 		Assertions.assertThrows(IllegalStateException.class, vault::createFile);
+		Map<String, Json> fields = vault.vendorPayloadMembers();
+		Json value = Json.of(1);
+		Assertions.assertThrows(IllegalStateException.class, () -> fields.put("org.example.other", value));
 	}
 
 }

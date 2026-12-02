@@ -26,7 +26,8 @@ cryptolib does "all but I/O": it understands the vault layout (config file, dire
 | `VaultFile` | One open file: its (encrypted-once) header, file key and cleartext size. Positional `read`/`write`/`truncate` via `CiphertextReader`/`CiphertextWriter` callbacks, plus the raw chunk layer with its index/offset arithmetic. |
 | `CiphertextReader`, `CiphertextWriter` | Functional interfaces shaped like `FileChannel.read(ByteBuffer, long)` / `write(ByteBuffer, long)`; the only way cryptolib touches a file's bytes. |
 | `CvfMasterkey` | The 512-bit key of all Cryptomator Vault Format versions. `MasterkeyLoader` resolves a CVF8 config's `kid` to one; `MasterkeyFileAccess` (package `common`) reads/writes `masterkey.cryptomator`. UVF has no standalone key type: seeds live inside `vault.uvf` and are managed by `UvfUnlockedVault`. |
-| `UvfLockedVault` / `UvfUnlockedVault` | `vault.uvf` has exactly two recipients: a key encryption key, either derived from a password with Argon2id (`org.cryptomator.password.argon2`) or a member key from Cryptomator Hub (`org.cryptomator.hub.memberkey`), and an EC recovery key (`org.cryptomator.recoverykey`). Algorithms, the Argon2 parameters and the recovery key's public key are committed in the encrypted payload (`recipientDetails`) and verified against the headers on unlock. `unlock(password)`, `unlock(memberKey)`, `recover(privateKey)` or `recover(words)`, optionally after `requireSeeds(pinnedDigests)`. Recipients are value objects (`UvfKeyEncryptionKey.password/memberKey`, `UvfRecoveryKey.generate/of`) passed to `create` or to `setKeyEncryptionKey`/`setRecoveryKey`, which require `addSeed()` before serializing. |
+| `UvfLockedVault` / `UvfUnlockedVault` | `vault.uvf` has exactly two recipients: a key encryption key, either derived from a password with Argon2id (`org.cryptomator.password.argon2`) or a member key from Cryptomator Hub (`org.cryptomator.hub.memberkey`), and an EC recovery key (`org.cryptomator.recoverykey`). Algorithms, the Argon2 parameters and the recovery key's public key are committed in the encrypted payload (`recipientDetails`) and verified against the headers on unlock. `unlock(password)`, `unlock(memberKey)`, `recover(privateKey)` or `recover(words)`, optionally after `requireSeeds(pinnedDigests)`. Recipients are value objects (`UvfKeyEncryptionKey.password/memberKey`, `UvfRecoveryKey.generate/of`) passed to `create` or to `setKeyEncryptionKey`/`setRecoveryKey`, which require `addSeed()` before serializing. Vendor-specific metadata is exposed as maps of `Json` values (`UvfVendorMap`): `vendorPayloadMembers()` (encrypted) and `vendorHeaderParams()` (public, readable before unlocking as `allegedVendorHeaderParams()`). |
+| `Json` | An immutable JSON value (`Json.Null`, `Bool`, `Num`, `Str`, `Arr`, `Obj`), the value type of vendor-specific metadata. Created with `Json.of(Object)`, read with `get(name)`, `get(index)`, `tryGet(name)` and `asString()`, `asInt()`, `asMap()`, …, which throw a `Json.ValueException` if a value is not what was asked for. cryptolib does not offer JSON parsing. |
 
 `LockedVault` and `UnlockedVault` are declared `sealed` in a Java 25 variant of their class files (multi-release jar), so consumers on Java 21+ can `switch` over them exhaustively; on Java 8 they are plain interfaces and `instanceof` does the job.
 
@@ -302,6 +303,37 @@ try (UvfUnlockedVault vault = uvfLocked.requireSeeds(pinnedDigests).unlock(passp
 ```
 
 When recovering a directory from the `dir.uvf` copy inside the directory (`directoryFromBackup`), compare the resulting `dirPath()` with the location the copy was found at.
+
+### UVF: vendor-specific metadata
+
+Applications may store their own data in `vault.uvf`, under names in reverse domain name notation (`com.example.myfield`; names starting with `uvf.` are reserved for the specification). There are two places, both exposed as live maps of `Json` values (`UvfVendorMap`):
+
+| | `vendorPayloadMembers()` | `vendorHeaderParams()` |
+|---|---|---|
+| stored in | the encrypted payload | the protected header |
+| confidential | yes, readable by everyone who can unlock the vault | no, never put secrets there |
+| readable before unlocking | no | yes, unverified: `UvfLockedVault.allegedVendorHeaderParams()` |
+
+```java
+try (UvfUnlockedVault vault = UvfUnlockedVault.create(csprng, kek, recoveryKey, 220)) {
+	Map<String, Object> grant = new LinkedHashMap<>();
+	grant.put("enabled", true);
+	grant.put("maxWotDepth", -1);
+	vault.vendorPayloadMembers().put("org.cryptomator.automaticAccessGrant", Json.of(grant));
+	vault.vendorHeaderParams().putString("org.cryptomator.hub.canonical", "https://hub.example.com/api/vaults/42/uvf/vault.uvf"); // likewise putNumber, putBoolean
+	writer.write(vault.configFileName(), vault.serializeConfig());
+}
+
+UvfLockedVault uvfLocked = (UvfLockedVault) LockedVault.parse(configBytes);
+String canonical = uvfLocked.allegedVendorHeaderParams().get("org.cryptomator.hub.canonical").asString(); // e.g. to find out where to get the member key
+try (UvfUnlockedVault vault = uvfLocked.unlock(memberKey, csprng)) {
+	int depth = vault.vendorPayloadMembers().get("org.cryptomator.automaticAccessGrant").get("maxWotDepth").asInt(); // Json.ValueException if missing or not an int
+	vault.vendorPayloadMembers().remove("org.cryptomator.automaticAccessGrant");
+	writer.write(vault.configFileName(), vault.serializeConfig());
+}
+```
+
+The maps reject other names (`IllegalArgumentException`). `putString`, `putNumber` and `putBoolean` take plain values; `put(name, null)` stores JSON `null`, use `remove` to delete an entry. A change takes effect with the next `serializeConfig()` and needs no new seed. Members and parameters that are neither vendor-specific nor known to cryptolib, e.g. those of a later specification version, are not part of the maps but carried over when the config is written.
 
 ### Recovery keys
 

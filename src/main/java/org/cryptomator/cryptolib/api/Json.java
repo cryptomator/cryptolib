@@ -1,59 +1,31 @@
-package org.cryptomator.cryptolib.internal.json;
+package org.cryptomator.cryptolib.api;
 
+import org.cryptomator.cryptolib.internal.json.JsonCodec;
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.Reader;
-import java.io.StringReader;
-import java.io.StringWriter;
-import java.io.UncheckedIOException;
-import java.io.Writer;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
  * An immutable JSON value: exactly one of {@link Null}, {@link Bool}, {@link Num}, {@link Str}, {@link Arr} or {@link Obj}.
  * <p>
- * This is the only JSON API cryptolib's own code uses. Parsing and writing are delegated to a JSON library in a single place, so that the library can be exchanged there.
+ * Values are created with {@link #of(Object)}. They are read by navigating ({@link #get(String)}, {@link #get(int)}) and converting ({@link #asString()}, {@link #asInt()}, …), which
+ * throws a {@link ValueException} if a value is not what the caller expects, or by testing for the type with {@code instanceof}. Two values are equal if they denote the same JSON value:
+ * numbers compare numerically, objects regardless of the order of their members.
  *
  * @implNote The hierarchy is closed (private constructor, final nested subclasses) and can be declared {@code sealed} once the language level allows it. The nested names deliberately
- * avoid {@code String}, {@code Number}, {@code Boolean} and {@code Object}, which would shadow the {@code java.lang} types inside this class.
+ * avoid {@code String}, {@code Number}, {@code Boolean} and {@code Object}, which would shadow the {@code java.lang} types inside this class. Method names follow the JDK's JSON API
+ * (JEP 540) where the concepts match.
  */
 public abstract class Json {
 
 	private Json() {
-	}
-
-	/**
-	 * Parses a JSON document leniently, i.e. accepting common deviations from the JSON grammar such as comments or single-quoted strings.
-	 *
-	 * @param json The document
-	 * @return The document's value; {@link Null#INSTANCE} if the document is empty
-	 * @throws ParseException If the document is malformed
-	 */
-	public static Json parse(String json) throws ParseException {
-		try {
-			return parse(new StringReader(json));
-		} catch (IOException e) {
-			throw new UncheckedIOException(e); // a StringReader does not fail
-		}
-	}
-
-	/**
-	 * Parses a JSON document leniently, see {@link #parse(String)}.
-	 *
-	 * @param reader Source of the document; not closed by this method
-	 * @return The document's value; {@link Null#INSTANCE} if the document is empty
-	 * @throws IOException If reading fails
-	 * @throws ParseException If the document is malformed
-	 */
-	public static Json parse(Reader reader) throws IOException, ParseException {
-		return GsonAdapter.read(reader);
 	}
 
 	/**
@@ -91,44 +63,120 @@ public abstract class Json {
 	public abstract @Nullable Object toJava();
 
 	/**
+	 * @param name A member name
+	 * @return The member's value, which may be {@link Null#INSTANCE}
+	 * @throws ValueException If this is not an object or has no such member
+	 */
+	public Json get(String name) {
+		throw mismatch("an object");
+	}
+
+	/**
+	 * @param name A member name
+	 * @return The member's value, which may be {@link Null#INSTANCE}; empty if there is no such member
+	 * @throws ValueException If this is not an object
+	 */
+	public Optional<Json> tryGet(String name) {
+		throw mismatch("an object");
+	}
+
+	/**
+	 * @param index An element's position
+	 * @return The element
+	 * @throws ValueException If this is not an array or the index is out of bounds
+	 */
+	public Json get(int index) {
+		throw mismatch("an array");
+	}
+
+	/**
+	 * @return This value, or empty if it is {@link Null#INSTANCE}; {@code object.tryGet(name).flatMap(Json::tryValue)} thus treats a missing and a null member alike
+	 */
+	public Optional<Json> tryValue() {
+		return Optional.of(this);
+	}
+
+	/**
+	 * @return The string
+	 * @throws ValueException If this is not a string
+	 */
+	public String asString() {
+		throw mismatch("a string");
+	}
+
+	/**
+	 * @return The number, if it is an integer within the range of {@code int}; it may be written with a fraction or exponent, e.g. {@code 42.0}
+	 * @throws ValueException If this is not a number, or the number has a fractional part or is out of range
+	 */
+	public int asInt() {
+		throw mismatch("a number");
+	}
+
+	/**
+	 * @return The number, if it is an integer within the range of {@code long}; it may be written with a fraction or exponent, e.g. {@code 42.0}
+	 * @throws ValueException If this is not a number, or the number has a fractional part or is out of range
+	 */
+	public long asLong() {
+		throw mismatch("a number");
+	}
+
+	/**
+	 * @return The number, rounded to the nearest {@code double}
+	 * @throws ValueException If this is not a number or its magnitude exceeds the range of {@code double}
+	 */
+	public double asDouble() {
+		throw mismatch("a number");
+	}
+
+	/**
+	 * @return The boolean
+	 * @throws ValueException If this is not a boolean
+	 */
+	public boolean asBoolean() {
+		throw mismatch("a boolean");
+	}
+
+	/**
+	 * @return The object's members in their order (unmodifiable)
+	 * @throws ValueException If this is not an object
+	 */
+	public Map<String, Json> asMap() {
+		throw mismatch("an object");
+	}
+
+	/**
+	 * @return The array's elements (unmodifiable)
+	 * @throws ValueException If this is not an array
+	 */
+	public List<Json> asList() {
+		throw mismatch("an array");
+	}
+
+	// "null", "boolean", "number", "string", "array" or "object", for messages
+	abstract String kind();
+
+	private ValueException mismatch(String expected) {
+		return new ValueException("JSON " + kind() + " is not " + expected);
+	}
+
+	/**
 	 * @return This value as compact JSON text
 	 */
-	public String serialize() {
-		StringWriter writer = new StringWriter();
-		try {
-			write(writer, false);
-		} catch (IOException e) {
-			throw new UncheckedIOException(e); // a StringWriter does not fail
-		}
-		return writer.toString();
-	}
-
-	/**
-	 * Writes this value as JSON text.
-	 *
-	 * @param writer Destination; flushed but not closed by this method
-	 * @param pretty Whether to indent members and elements on separate lines
-	 * @throws IOException If writing fails
-	 */
-	public void write(Writer writer, boolean pretty) throws IOException {
-		GsonAdapter.write(this, writer, pretty);
-	}
-
 	@Override
 	public String toString() {
-		return serialize();
+		return JsonCodec.serialize(this);
 	}
 
 	/**
-	 * Thrown when a document is not JSON, not even leniently, or when a value in it is missing or not of the expected type.
+	 * Thrown when a value is not what the caller asked for: it is of another type, a member or element does not exist, or a number does not fit the requested type.
 	 */
-	public static final class ParseException extends Exception {
+	public static final class ValueException extends RuntimeException {
 
-		ParseException(String message) {
+		private ValueException(String message) {
 			super(message);
 		}
 
-		ParseException(String message, @Nullable Throwable cause) {
+		private ValueException(String message, Throwable cause) {
 			super(message, cause);
 		}
 
@@ -146,8 +194,18 @@ public abstract class Json {
 		}
 
 		@Override
+		public Optional<Json> tryValue() {
+			return Optional.empty();
+		}
+
+		@Override
 		public @Nullable Object toJava() {
 			return null;
+		}
+
+		@Override
+		String kind() {
+			return "null";
 		}
 
 	}
@@ -167,11 +225,12 @@ public abstract class Json {
 		}
 
 		// not named "of": that would overload the inherited Json.of(Object), which wins for a boxed argument
-		static Bool valueOf(boolean value) {
+		private static Bool valueOf(boolean value) {
 			return value ? TRUE : FALSE;
 		}
 
-		public boolean value() {
+		@Override
+		public boolean asBoolean() {
 			return value;
 		}
 
@@ -180,10 +239,15 @@ public abstract class Json {
 			return value;
 		}
 
+		@Override
+		String kind() {
+			return "boolean";
+		}
+
 	}
 
 	/**
-	 * A JSON number. It keeps the literal it was parsed from, so that writing it back does not alter its notation or precision.
+	 * A JSON number. It keeps the literal it was created from, so that writing it back does not alter its notation or precision.
 	 */
 	public static final class Num extends Json {
 
@@ -192,12 +256,24 @@ public abstract class Json {
 		private final String literal;
 		private final BigDecimal value;
 
-		Num(String literal) {
+		private Num(String literal) {
 			if (!JSON_NUMBER.matcher(literal).matches()) {
 				throw new IllegalArgumentException("Not a JSON number: " + literal);
 			}
 			this.literal = literal;
 			this.value = new BigDecimal(literal);
+		}
+
+		/**
+		 * Creates a number from JSON text, e.g. to retain more digits than a {@code double} holds.
+		 *
+		 * @param literal The number as written in JSON text, e.g. {@code -0.5e3}
+		 * @return The number
+		 * @throws IllegalArgumentException If the literal is not a number according to the JSON grammar
+		 */
+		// not named "of": that would overload the inherited Json.of(Object)
+		public static Num fromLiteral(String literal) {
+			return new Num(literal);
 		}
 
 		/**
@@ -207,24 +283,31 @@ public abstract class Json {
 			return literal;
 		}
 
-		/**
-		 * @return The number's value, if it is an integer within the range of {@code int}
-		 * @throws ArithmeticException If the number has a fractional part or is out of range
-		 */
-		public int intValueExact() {
-			return value.intValueExact();
+		@Override
+		public int asInt() {
+			try {
+				return value.intValueExact();
+			} catch (ArithmeticException e) {
+				throw new ValueException(literal + " cannot be represented as an int", e);
+			}
 		}
 
-		/**
-		 * @return The number's value, if it is an integer within the range of {@code long}
-		 * @throws ArithmeticException If the number has a fractional part or is out of range
-		 */
-		public long longValueExact() {
-			return value.longValueExact();
+		@Override
+		public long asLong() {
+			try {
+				return value.longValueExact();
+			} catch (ArithmeticException e) {
+				throw new ValueException(literal + " cannot be represented as a long", e);
+			}
 		}
 
-		public double doubleValue() {
-			return value.doubleValue();
+		@Override
+		public double asDouble() {
+			double result = value.doubleValue();
+			if (Double.isInfinite(result)) {
+				throw new ValueException(literal + " cannot be represented as a double");
+			}
+			return result;
 		}
 
 		/**
@@ -240,6 +323,11 @@ public abstract class Json {
 				}
 			}
 			return value.doubleValue();
+		}
+
+		@Override
+		String kind() {
+			return "number";
 		}
 
 		@Override
@@ -261,17 +349,23 @@ public abstract class Json {
 
 		private final String value;
 
-		Str(String value) {
+		private Str(String value) {
 			this.value = value;
 		}
 
-		public String value() {
+		@Override
+		public String asString() {
 			return value;
 		}
 
 		@Override
 		public String toJava() {
 			return value;
+		}
+
+		@Override
+		String kind() {
+			return "string";
 		}
 
 		@Override
@@ -293,8 +387,8 @@ public abstract class Json {
 
 		private final List<Json> values;
 
-		Arr(List<Json> values) {
-			this.values = Collections.unmodifiableList(new ArrayList<>(values));
+		private Arr(List<Json> values) {
+			this.values = Collections.unmodifiableList(values);
 		}
 
 		private static Arr fromJava(Iterable<?> javaValues) {
@@ -305,10 +399,16 @@ public abstract class Json {
 			return new Arr(values);
 		}
 
-		/**
-		 * @return The array's elements (unmodifiable)
-		 */
-		public List<Json> values() {
+		@Override
+		public Json get(int index) {
+			if (index < 0 || index >= values.size()) {
+				throw new ValueException("Index " + index + " out of bounds for JSON array of length " + values.size());
+			}
+			return values.get(index);
+		}
+
+		@Override
+		public List<Json> asList() {
 			return values;
 		}
 
@@ -319,6 +419,11 @@ public abstract class Json {
 				result.add(value.toJava());
 			}
 			return Collections.unmodifiableList(result);
+		}
+
+		@Override
+		String kind() {
+			return "array";
 		}
 
 		@Override
@@ -340,8 +445,8 @@ public abstract class Json {
 
 		private final Map<String, Json> members;
 
-		Obj(Map<String, Json> members) {
-			this.members = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+		private Obj(Map<String, Json> members) {
+			this.members = Collections.unmodifiableMap(members);
 		}
 
 		private static Obj fromJava(Map<?, ?> javaMembers) {
@@ -355,90 +460,22 @@ public abstract class Json {
 			return new Obj(members);
 		}
 
-		/**
-		 * @param name A member name
-		 * @return The member's value, which may be {@link Null#INSTANCE}; {@code null} if there is no such member
-		 */
-		public @Nullable Json get(String name) {
-			return members.get(name);
-		}
-
-		/**
-		 * @param name A member name
-		 * @return The member's value
-		 * @throws ParseException If there is no such member or it is not a string
-		 */
-		public String getString(String name) throws ParseException {
+		@Override
+		public Json get(String name) {
 			Json value = members.get(name);
-			if (!(value instanceof Str)) {
-				throw invalidMember(name, null);
+			if (value == null) {
+				throw new ValueException("JSON object has no member \"" + name + "\"");
 			}
-			return ((Str) value).value();
+			return value;
 		}
 
-		/**
-		 * @param name A member name
-		 * @param defaultValue The result if there is no such member or it is {@link Null#INSTANCE}
-		 * @return The member's value or the default
-		 * @throws ParseException If the member is neither a string nor {@link Null#INSTANCE}
-		 */
-		public @Nullable String getString(String name, @Nullable String defaultValue) throws ParseException {
-			return isAbsent(name) ? defaultValue : getString(name);
+		@Override
+		public Optional<Json> tryGet(String name) {
+			return Optional.ofNullable(members.get(name));
 		}
 
-		/**
-		 * @param name A member name
-		 * @return The member's value
-		 * @throws ParseException If there is no such member or it is not an integer within the range of {@code int}
-		 */
-		public int getInt(String name) throws ParseException {
-			Json value = members.get(name);
-			if (!(value instanceof Num)) {
-				throw invalidMember(name, null);
-			}
-			try {
-				return ((Num) value).intValueExact();
-			} catch (ArithmeticException e) {
-				throw invalidMember(name, e);
-			}
-		}
-
-		/**
-		 * @param name A member name
-		 * @param defaultValue The result if there is no such member or it is {@link Null#INSTANCE}
-		 * @return The member's value or the default
-		 * @throws ParseException If the member is neither an integer within the range of {@code int} nor {@link Null#INSTANCE}
-		 */
-		public int getInt(String name, int defaultValue) throws ParseException {
-			return isAbsent(name) ? defaultValue : getInt(name);
-		}
-
-		/**
-		 * @param name A member name
-		 * @return The member's value
-		 * @throws ParseException If there is no such member or it is not an object
-		 */
-		public Obj getObj(String name) throws ParseException {
-			Json value = members.get(name);
-			if (!(value instanceof Obj)) {
-				throw invalidMember(name, null);
-			}
-			return (Obj) value;
-		}
-
-		private boolean isAbsent(String name) {
-			Json value = members.get(name);
-			return value == null || value == Null.INSTANCE;
-		}
-
-		private static ParseException invalidMember(String name, @Nullable Throwable cause) {
-			return new ParseException("Missing or invalid member: " + name, cause);
-		}
-
-		/**
-		 * @return The object's members in their order (unmodifiable)
-		 */
-		public Map<String, Json> members() {
+		@Override
+		public Map<String, Json> asMap() {
 			return members;
 		}
 
@@ -449,6 +486,11 @@ public abstract class Json {
 				result.put(member.getKey(), member.getValue().toJava());
 			}
 			return Collections.unmodifiableMap(result);
+		}
+
+		@Override
+		String kind() {
+			return "object";
 		}
 
 		@Override

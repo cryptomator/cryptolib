@@ -13,6 +13,7 @@ import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.OctetSequenceKey;
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.UnsupportedVaultFormatException;
 import org.cryptomator.cryptolib.api.UvfLockedVault;
 import org.cryptomator.cryptolib.api.VaultConfigLoadException;
@@ -110,6 +111,42 @@ final class UvfMetadataCodec {
 				.criticalParams(DEFERRED_CRITICAL_HEADERS) //
 				.customParam(Constants.SPEC_VERSION_HEADER, Constants.SPEC_VERSION) //
 				.build();
+	}
+
+	/**
+	 * @param header A protected header
+	 * @return The header's vendor-specific parameters, see {@link VendorMap#isVendorName(String)} (a new, modifiable map)
+	 */
+	static Map<String, Json> vendorHeaderParams(JWEHeader header) {
+		Map<String, Json> result = new LinkedHashMap<>();
+		for (Map.Entry<String, Object> param : header.getCustomParams().entrySet()) {
+			if (VendorMap.isVendorName(param.getKey())) {
+				result.put(param.getKey(), Json.of(param.getValue()));
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * @param header A protected header
+	 * @param vendorParams The vendor-specific parameters the result shall have
+	 * @return The header itself if it has exactly these vendor-specific parameters, otherwise a copy in which they are replaced; every other parameter is carried over
+	 */
+	static JWEHeader withVendorParams(JWEHeader header, Map<String, Json> vendorParams) {
+		if (vendorHeaderParams(header).equals(vendorParams)) {
+			return header;
+		}
+		Map<String, Object> customParams = new LinkedHashMap<>();
+		for (Map.Entry<String, Object> param : header.getCustomParams().entrySet()) {
+			if (!VendorMap.isVendorName(param.getKey())) {
+				customParams.put(param.getKey(), param.getValue());
+			}
+		}
+		for (Map.Entry<String, Json> param : vendorParams.entrySet()) {
+			customParams.put(param.getKey(), param.getValue().toJava());
+		}
+		// a parsed header keeps its original encoding, which must not survive the change
+		return new JWEHeader.Builder(header).customParams(customParams).parsedBase64URL(null).build();
 	}
 
 	/**
@@ -214,7 +251,7 @@ final class UvfMetadataCodec {
 		}
 		Map<String, Object> header = Objects.requireNonNull(recipientHeader(jwe, UvfLockedVault.PASSWORD_KID));
 		for (String param : Argon2Kdf.PARAMS) {
-			if (!String.valueOf(header.get(param)).equals(String.valueOf(password.vendorFields.get(param)))) {
+			if (!String.valueOf(header.get(param)).equals(String.valueOf(password.vendorMembers.get(param)))) {
 				throw new VaultConfigLoadException("Argon2 parameters in the header differ from the committed ones");
 			}
 		}
@@ -240,12 +277,18 @@ final class UvfMetadataCodec {
 			ECKey recoveryKey = new ECKey.Builder(ECKey.parse(recoveryDetails.jwk).toPublicJWK()).keyID(UvfLockedVault.RECOVERY_KEY_KID).algorithm(JWEAlgorithm.parse(recoveryDetails.alg)).build();
 			JWEObjectJSON jwe = new JWEObjectJSON(protectedHeader, new Payload(payload));
 			jwe.encrypt(new MultiEncrypter(new JWKSet(Arrays.<JWK>asList(kek, recoveryKey))));
-			// nimbus only carries kid, alg and x5* into the per-recipient headers; the password recipient's KDF parameters are added afterwards (the recipient headers are unprotected)
+			// nimbus only carries kid, alg and x5* into the per-recipient headers; the password recipient's KDF parameters are added afterwards (the recipient headers are unprotected).
+			// Nothing else is copied: other vendor-specific members of recipientDetails exist in the encrypted payload only and must not be published
 			List<JWEObjectJSON.Recipient> recipients = new ArrayList<>();
 			for (JWEObjectJSON.Recipient recipient : jwe.getRecipients()) {
 				Map<String, Object> header = new LinkedHashMap<>(recipient.getUnprotectedHeader().toJSONObject());
-				if (keyEncryptionKey.getKeyID().equals(recipient.getUnprotectedHeader().getKeyID())) {
-					header.putAll(kekDetails.vendorFields);
+				if (UvfLockedVault.PASSWORD_KID.equals(keyEncryptionKey.getKeyID()) && UvfLockedVault.PASSWORD_KID.equals(recipient.getUnprotectedHeader().getKeyID())) {
+					for (String param : Argon2Kdf.PARAMS) {
+						Object value = kekDetails.vendorMembers.get(param);
+						if (value != null) {
+							header.put(param, value);
+						}
+					}
 				}
 				recipients.add(new JWEObjectJSON.Recipient(UnprotectedHeader.parse(header), recipient.getEncryptedKey()));
 			}

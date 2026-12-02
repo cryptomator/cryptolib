@@ -51,9 +51,25 @@ public interface UvfUnlockedVault extends UnlockedVault {
 	int nameShorteningThreshold();
 
 	/**
-	 * @return Fields of the decrypted vault metadata that cryptolib does not interpret (e.g. vendor-specific fields); preserved by {@link #serializeConfig()} (unmodifiable)
+	 * The vendor-specific members of the encrypted vault metadata, i.e. those named in reverse domain name notation such as {@code com.example.myfield}. They are readable by everyone who
+	 * can unlock the vault.
+	 * <p>
+	 * The map is a live view: changes take effect once {@link #serializeConfig()} is written back, and require no {@link #addSeed() new seed}. Members that are neither vendor-specific nor
+	 * known to cryptolib are not part of it, but carried over when serializing.
+	 *
+	 * @return The members by name (modifiable)
 	 */
-	Map<String, @Nullable Object> customFields();
+	UvfVendorMap vendorPayloadMembers();
+
+	/**
+	 * The vendor-specific parameters of the protected header, i.e. those named in reverse domain name notation such as {@code com.example.myparam}. They are integrity-protected but stored
+	 * unencrypted, so that they can be {@link UvfLockedVault#allegedVendorHeaderParams() read before unlocking}: they must not hold secrets.
+	 * <p>
+	 * The map is a live view like {@link #vendorPayloadMembers()}. Numbers are written as {@code long} or {@code double} here, not literally.
+	 *
+	 * @return The parameters by name (modifiable)
+	 */
+	UvfVendorMap vendorHeaderParams();
 
 	/**
 	 * @return The id of the seed the vault was created with

@@ -1,11 +1,11 @@
 package org.cryptomator.cryptolib.uvf;
 
 import com.google.gson.JsonParser;
+import org.cryptomator.cryptolib.api.Json;
 import org.cryptomator.cryptolib.api.NameShortener;
 import org.cryptomator.cryptolib.api.VaultConfigLoadException;
 import org.cryptomator.cryptolib.common.DestroyableSecretKey;
 import org.cryptomator.cryptolib.common.SecureRandomMock;
-import org.cryptomator.cryptolib.internal.json.Json;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -82,18 +82,18 @@ class UvfSeedsTest {
 		Assertions.assertEquals(SPEC_LATEST_SEED_ID, seeds.latestSeedId());
 		Assertions.assertEquals(3, seeds.seedIds().size());
 		Assertions.assertTrue(seeds.hasSeed(UvfSeeds.decodeSeedId("YuRlmw")));
-		Assertions.assertEquals(Collections.singletonMap("org.example.customfield", 42L), seeds.customFields());
+		Assertions.assertEquals(Collections.singletonMap("org.example.customfield", Json.of(42)), seeds.vendorMembers());
 		Map<String, UvfSeeds.RecipientDetails> details = seeds.recipientDetails();
 		Assertions.assertEquals(2, details.size());
 		Assertions.assertEquals("PBES2-HS512+A256KW", details.get("com.example.vaultpassword").alg);
 		Assertions.assertNull(details.get("com.example.vaultpassword").jwk);
 		Assertions.assertEquals("ECDH-ES+A256KW", details.get("com.example.userkey.42").alg);
 		Assertions.assertEquals("X25519", details.get("com.example.userkey.42").jwk.get("crv"));
-		Assertions.assertTrue(details.get("com.example.userkey.42").vendorFields.isEmpty());
+		Assertions.assertTrue(details.get("com.example.userkey.42").vendorMembers.isEmpty());
 	}
 
 	@Test
-	@DisplayName("serialize preserves everything incl. recipient details and custom fields")
+	@DisplayName("serialize preserves everything incl. recipient details and vendor members")
 	void testRoundTrip() {
 		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(SPEC_PAYLOAD);
 		String json = seeds.toDecryptedPayload();
@@ -103,23 +103,35 @@ class UvfSeedsTest {
 		Assertions.assertEquals(seeds.latestSeedId(), reparsed.latestSeedId());
 		Assertions.assertEquals(seeds.seedIds(), reparsed.seedIds());
 		Assertions.assertArrayEquals(seeds.rootDirId(), reparsed.rootDirId());
-		Assertions.assertEquals(seeds.customFields(), reparsed.customFields());
+		Assertions.assertEquals(seeds.vendorMembers(), reparsed.vendorMembers());
 		Assertions.assertEquals(seeds.recipientDetails().keySet(), reparsed.recipientDetails().keySet());
 	}
 
 	@Test
-	@DisplayName("recipient details with vendor fields round trip")
+	@DisplayName("unknown members that are not vendor-specific are carried over but not exposed")
+	void testUnknownMembers() {
+		String payload = SPEC_PAYLOAD.replace("    \"org.example.customfield\": 42\n", "    \"org.example.customfield\": 42,\n    \"futureField\": {\"a\": [1, null]},\n    \"uvf.future\": 1.50\n");
+		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(payload);
+		Assertions.assertEquals(Collections.singleton("org.example.customfield"), seeds.vendorMembers().keySet());
+		seeds.vendorMembers().put("org.example.other", Json.of(true));
+		String json = seeds.toDecryptedPayload();
+		Assertions.assertEquals(JsonParser.parseString(payload.replace("\"uvf.future\": 1.50\n", "\"uvf.future\": 1.50,\n    \"org.example.other\": true\n")), JsonParser.parseString(json));
+		Assertions.assertTrue(json.contains("\"uvf.future\":1.50"), "numbers keep their notation");
+	}
+
+	@Test
+	@DisplayName("recipient details with vendor members round trip")
 	void testRecipientDetails() {
 		try (UvfSeeds seeds = testSeeds()) {
-			Map<String, Object> vendorFields = new LinkedHashMap<>();
-			vendorFields.put("org.example.salt", "AAAA");
-			vendorFields.put("org.example.iterations", 3);
-			seeds.putRecipient("org.example.key", new UvfSeeds.RecipientDetails("A256KW", null, vendorFields));
+			Map<String, Object> vendorMembers = new LinkedHashMap<>();
+			vendorMembers.put("org.example.salt", "AAAA");
+			vendorMembers.put("org.example.iterations", 3);
+			seeds.putRecipient("org.example.key", new UvfSeeds.RecipientDetails("A256KW", null, vendorMembers));
 			UvfSeeds reparsed = UvfSeeds.fromDecryptedPayload(seeds.toDecryptedPayload());
 			UvfSeeds.RecipientDetails details = reparsed.recipientDetails().get("org.example.key");
 			Assertions.assertEquals("A256KW", details.alg);
-			Assertions.assertEquals("AAAA", details.vendorFields.get("org.example.salt"));
-			Assertions.assertEquals(3L, details.vendorFields.get("org.example.iterations"));
+			Assertions.assertEquals("AAAA", details.vendorMembers.get("org.example.salt"));
+			Assertions.assertEquals(3L, details.vendorMembers.get("org.example.iterations"));
 			seeds.removeRecipient("org.example.key");
 			Assertions.assertTrue(seeds.recipientDetails().isEmpty());
 		}
@@ -203,7 +215,7 @@ class UvfSeedsTest {
 
 		UvfSeeds seeds = UvfSeeds.fromDecryptedPayload(specPayloadWithThreshold("220"));
 		Assertions.assertEquals(220, seeds.nameShorteningThreshold());
-		Assertions.assertEquals(Collections.singletonMap("org.example.customfield", 42L), seeds.customFields(), "not a custom field");
+		Assertions.assertEquals(Collections.singleton("org.example.customfield"), seeds.vendorMembers().keySet(), "not a vendor member");
 		Assertions.assertEquals(JsonParser.parseString(specPayloadWithThreshold("220")), JsonParser.parseString(seeds.toDecryptedPayload()));
 
 		try (UvfSeeds created = UvfSeeds.create(SecureRandomMock.PRNG_RANDOM, NameShortener.MIN_UVF_THRESHOLD)) {
@@ -225,7 +237,7 @@ class UvfSeedsTest {
 		try (UvfSeeds seeds = UvfSeeds.create(SecureRandomMock.PRNG_RANDOM, NameShortener.DISABLED)) {
 			Assertions.assertEquals(seeds.initialSeedId(), seeds.latestSeedId());
 			Assertions.assertEquals(1, seeds.seedIds().size());
-			Assertions.assertTrue(seeds.customFields().isEmpty());
+			Assertions.assertTrue(seeds.vendorMembers().isEmpty());
 			Assertions.assertTrue(seeds.recipientDetails().isEmpty());
 			Assertions.assertEquals(32, seeds.rootDirId().length);
 		}
