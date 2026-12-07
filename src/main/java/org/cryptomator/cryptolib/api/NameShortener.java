@@ -4,6 +4,8 @@ import org.cryptomator.cryptolib.cvf8.Cvf8NameShortener;
 import org.cryptomator.cryptolib.uvf.UvfNameShortener;
 import org.jspecify.annotations.Nullable;
 
+import java.util.regex.Pattern;
+
 /**
  * Maps names that are too long for the underlying storage to short names and back.
  * <p>
@@ -12,6 +14,45 @@ import org.jspecify.annotations.Nullable;
  * to the caller. All paths are relative to the directory containing the entry and use {@code /} as separator.
  * <p>
  * Instances are immutable and thread-safe. {@link UnlockedVault#nameShortener()} returns the one matching a vault's configuration.
+ *
+ * <h2>Unified Vault Format: listing a directory</h2>
+ * A sync service may leave conflicting copies such as {@code <hash>.shortened (1).uvf} behind, and may store a name as is that became too long by such a suffix. {@link #isShortened(String)}
+ * and {@link #isSidecar(String)} recognize regular names only, so an application has to repair these entries while listing a directory, unless shortening is {@link #DISABLED}:
+ * <ol>
+ *     <li>Hide every entry matching {@link #UVF_SIDECAR_NAME}.</li>
+ *     <li>For an entry matching {@link #UVF_SHORTENED_NAME}, read and {@link #unshorten(String, byte[]) verify} the sidecar of its hash and insert the entry's suffix, if any, before the
+ *     last extension of the original name.</li>
+ *     <li>If the resulting name is not {@link #shorten(String) stored} under the name the entry was found at, write the sidecar of the resulting name, then move the entry without
+ *     replacing an existing one. The previous sidecar is kept.</li>
+ *     <li>Report the resulting name only if all of this succeeded, so that every reported long name has its {@code <hash>.shortened.uvf} and {@code <hash>.original.uvf}. Otherwise the
+ *     entry is rejected, i.e. not reported.</li>
+ * </ol>
+ * {@snippet lang="java" :
+ * for (String entryName : entryNames) { // the names found in the directory dir, collected before any of them is moved
+ * 	if (NameShortener.UVF_SIDECAR_NAME.matcher(entryName).matches()) {
+ * 		continue; // sidecars and their conflicting copies are hidden
+ * 	}
+ * 	try {
+ * 		String name = entryName;
+ * 		Matcher m = NameShortener.UVF_SHORTENED_NAME.matcher(entryName);
+ * 		if (m.matches()) {
+ * 			String shortenedName = m.group("hash") + ".shortened.uvf";
+ * 			byte[] sidecar = Files.readAllBytes(dir.resolve(shortener.sidecarFile(shortenedName)));
+ * 			String original = shortener.unshorten(shortenedName, sidecar); // verifies that the sidecar belongs to this hash
+ * 			int extension = original.lastIndexOf('.') < 0 ? original.length() : original.lastIndexOf('.');
+ * 			name = original.substring(0, extension) + m.group("suffix") + original.substring(extension); // the suffix is empty unless this is a conflicting copy
+ * 		}
+ * 		ShortenedVaultNode shortened = shortener.shorten(name); // null if the name is not long
+ * 		if (shortened != null && !shortened.shortenedName().equals(entryName)) { // a conflicting copy, or a long name stored as is
+ * 			Files.write(dir.resolve(shortened.sidecarFile()), shortened.sidecarContents()); // sidecar first
+ * 			Files.move(dir.resolve(entryName), dir.resolve(shortened.shortenedName())); // fails if the target exists
+ * 		}
+ * 		names.add(name);
+ * 	} catch (IOException | AuthenticationFailedException | IllegalArgumentException e) {
+ * 		// rejected: sidecar missing or not matching, reserved name, or the entry could not be repaired
+ * 	}
+ * }
+ * }
  */
 public interface NameShortener {
 
@@ -19,6 +60,17 @@ public interface NameShortener {
 	 * The smallest threshold that enables shortening for the Unified Vault Format: the length of a shortened name.
 	 */
 	int MIN_UVF_THRESHOLD = 46;
+
+	/**
+	 * Matches the name of a shortened entry of the Unified Vault Format, including conflicting copies of it: group {@code hash} is the hash of the full name, group {@code suffix} what e.g.
+	 * a sync service inserted ({@code " (1)"} in {@code <hash>.shortened (1).uvf}), which is empty for a regular shortened name.
+	 */
+	Pattern UVF_SHORTENED_NAME = Pattern.compile("(?<hash>[A-Z2-7]{32})\\.shortened(?<suffix>.*)\\.uvf");
+
+	/**
+	 * Matches the name of a sidecar file of the Unified Vault Format, including conflicting copies of it, with the same groups as {@link #UVF_SHORTENED_NAME}.
+	 */
+	Pattern UVF_SIDECAR_NAME = Pattern.compile("(?<hash>[A-Z2-7]{32})\\.original(?<suffix>.*)\\.uvf");
 
 	/**
 	 * The threshold denoting that names are not shortened.
@@ -62,13 +114,14 @@ public interface NameShortener {
 
 	/**
 	 * @param entryName The name of an entry found in a directory
-	 * @return {@code true} if the entry is stored under a shortened name, whose full name is held by {@link #sidecarFile(String)}
+	 * @return {@code true} if the entry is stored under a regular shortened name, whose full name is held by {@link #sidecarFile(String)}; {@code false} for a conflicting copy
 	 */
 	boolean isShortened(String entryName);
 
 	/**
 	 * @param entryName The name of an entry found in a directory
-	 * @return {@code true} if the entry is a sidecar file and must be hidden from the layer above; never the case for Cryptomator Vault Format 8, which stores sidecars inside the entry
+	 * @return {@code true} if the entry is a sidecar file and must be hidden from the layer above; {@code false} for a conflicting copy, and never the case for Cryptomator Vault Format
+	 * 8, which stores sidecars inside the entry
 	 */
 	boolean isSidecar(String entryName);
 

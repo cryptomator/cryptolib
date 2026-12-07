@@ -12,11 +12,11 @@ import org.cryptomator.cryptolib.api.VaultNode;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
 
 /**
  * Example of a Unified Vault Format vault in a local directory, with name shortening as a storage layer of its own: {@link ShorteningStorage} keeps stored names short without any
@@ -155,28 +155,47 @@ public final class UvfExample {
 		}
 
 		/**
+		 * Lists a directory. Conflicting copies of shortened entries ({@code <hash>.shortened (1).uvf}) and long names stored as is, both left behind by e.g. a sync service, are
+		 * repaired on the way, so that every long name returned has its {@code <hash>.shortened.uvf} and {@code <hash>.original.uvf}.
+		 *
 		 * @param path Path of a directory relative to the root, with full names and {@code /} as separator
 		 * @return The full names of the directory's entries
 		 * @throws IOException If reading fails
 		 */
 		public List<String> list(String path) throws IOException {
 			Path dir = resolve(path, false);
-			List<String> names = new ArrayList<>();
+			List<String> entryNames = new ArrayList<>(); // collected first, since entries get moved below
 			try (DirectoryStream<Path> entries = Files.newDirectoryStream(dir)) {
 				for (Path entry : entries) {
-					String entryName = entry.getFileName().toString();
-					if (shortener.isSidecar(entryName)) {
-						continue; // <hash>.original.uvf: represented by its <hash>.shortened.uvf sibling
-					} else if (!shortener.isShortened(entryName)) {
-						names.add(entryName);
-						continue;
+					entryNames.add(entry.getFileName().toString());
+				}
+			}
+			if (shortener.threshold() == NameShortener.DISABLED) {
+				return entryNames; // no name has a special meaning
+			}
+			List<String> names = new ArrayList<>();
+			for (String entryName : entryNames) {
+				if (NameShortener.UVF_SIDECAR_NAME.matcher(entryName).matches()) {
+					continue; // sidecars and their conflicting copies are hidden
+				}
+				try {
+					String name = entryName;
+					Matcher m = NameShortener.UVF_SHORTENED_NAME.matcher(entryName);
+					if (m.matches()) {
+						String shortenedName = m.group("hash") + ".shortened.uvf";
+						byte[] sidecar = Files.readAllBytes(dir.resolve(shortener.sidecarFile(shortenedName)));
+						String original = shortener.unshorten(shortenedName, sidecar); // verifies that the sidecar belongs to this hash
+						int extension = original.lastIndexOf('.') < 0 ? original.length() : original.lastIndexOf('.');
+						name = original.substring(0, extension) + m.group("suffix") + original.substring(extension); // the suffix is empty unless this is a conflicting copy
 					}
-					try {
-						byte[] sidecar = Files.readAllBytes(dir.resolve(shortener.sidecarFile(entryName)));
-						names.add(shortener.unshorten(entryName, sidecar)); // verifies that the sidecar belongs to this entry
-					} catch (NoSuchFileException | AuthenticationFailedException e) {
-						// skip: sidecar missing or not matching
+					ShortenedVaultNode shortened = shortener.shorten(name); // null if the name is not long
+					if (shortened != null && !shortened.shortenedName().equals(entryName)) { // a conflicting copy, or a long name stored as is
+						Files.write(dir.resolve(shortened.sidecarFile()), shortened.sidecarContents()); // sidecar first
+						Files.move(dir.resolve(entryName), dir.resolve(shortened.shortenedName())); // fails if the target exists
 					}
+					names.add(name);
+				} catch (IOException | AuthenticationFailedException | IllegalArgumentException e) {
+					// rejected: sidecar missing or not matching, reserved name, or the entry could not be repaired
 				}
 			}
 			return names;

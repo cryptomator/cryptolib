@@ -188,6 +188,34 @@ class PackagedJarIT {
 		Assertions.assertTrue(storedNames.stream().allMatch(name -> name.length() <= 220));
 	}
 
+	@Test
+	@DisplayName("listing with the UVF example repairs conflicting copies and long names stored as is")
+	void testUvfExampleConflicts(@TempDir Path root) throws IOException {
+		NameShortener shortener = NameShortener.uvf(220);
+		UvfExample.ShorteningStorage storage = new UvfExample.ShorteningStorage(root, shortener);
+		storage.write("d/" + SPEC_EXAMPLE_NAME, CONTENTS);
+		Path dir = root.resolve("d");
+		String hash = "WQ6QCEQX5BTXEPNQZNJLHDN52MADIVA4";
+		String conflictingCopy = SPEC_EXAMPLE_NAME.replace(".uvf", " (1).uvf");
+		String storedAsIs = SPEC_EXAMPLE_NAME.replace(".uvf", " (2).uvf");
+		Files.copy(dir.resolve(hash + ".shortened.uvf"), dir.resolve(hash + ".shortened (1).uvf"));
+		Files.copy(dir.resolve(hash + ".original.uvf"), dir.resolve(hash + ".original (1).uvf"));
+		Files.write(dir.resolve(storedAsIs), CONTENTS);
+		Files.write(dir.resolve("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.shortened.uvf"), CONTENTS); // no sidecar
+
+		Set<String> names = new HashSet<>(Arrays.asList(SPEC_EXAMPLE_NAME, conflictingCopy, storedAsIs));
+		Assertions.assertEquals(names, new HashSet<>(storage.list("d")));
+		for (String name : names) {
+			ShortenedVaultNode node = shortener.shorten(name);
+			Assertions.assertNotNull(node);
+			Assertions.assertArrayEquals(CONTENTS, Files.readAllBytes(dir.resolve(node.shortenedName())));
+			Assertions.assertArrayEquals(node.sidecarContents(), Files.readAllBytes(dir.resolve(node.sidecarFile())));
+		}
+		Assertions.assertFalse(Files.exists(dir.resolve(hash + ".shortened (1).uvf")));
+		Assertions.assertFalse(Files.exists(dir.resolve(storedAsIs)));
+		Assertions.assertEquals(names, new HashSet<>(storage.list("d")), "repaired entries are listed as regular ones");
+	}
+
 	// the names of all files and directories below the given directory
 	private static List<String> storedNames(Path vaultDir) throws IOException {
 		try (Stream<Path> paths = Files.walk(vaultDir)) {

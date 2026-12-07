@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.regex.Matcher;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -75,6 +76,22 @@ class UvfNameShortenerTest {
 		Assertions.assertTrue(shortener.isSidecar(SPEC_SIDECAR));
 		Assertions.assertFalse(shortener.isShortened(SPEC_SIDECAR));
 		Assertions.assertEquals(SPEC_SIDECAR, shortener.sidecarFile(SPEC_SHORTENED));
+	}
+
+	@Test
+	@DisplayName("the public patterns also match conflicting copies and expose hash and suffix")
+	void testPatterns() {
+		Matcher regular = NameShortener.UVF_SHORTENED_NAME.matcher(SPEC_SHORTENED);
+		Assertions.assertTrue(regular.matches());
+		Assertions.assertEquals("", regular.group("suffix"));
+		Matcher copy = NameShortener.UVF_SHORTENED_NAME.matcher("WQ6QCEQX5BTXEPNQZNJLHDN52MADIVA4.shortened (1).uvf");
+		Assertions.assertTrue(copy.matches());
+		Assertions.assertEquals("WQ6QCEQX5BTXEPNQZNJLHDN52MADIVA4", copy.group("hash"));
+		Assertions.assertEquals(" (1)", copy.group("suffix"));
+		Assertions.assertTrue(NameShortener.UVF_SIDECAR_NAME.matcher(SPEC_SIDECAR).matches());
+		Assertions.assertTrue(NameShortener.UVF_SIDECAR_NAME.matcher("WQ6QCEQX5BTXEPNQZNJLHDN52MADIVA4.original.sync-conflict.uvf").matches());
+		Assertions.assertFalse(NameShortener.UVF_SHORTENED_NAME.matcher("foo.shortened.uvf").matches());
+		Assertions.assertFalse(NameShortener.UVF_SIDECAR_NAME.matcher(SPEC_SHORTENED).matches());
 	}
 
 	@ParameterizedTest(name = "{0} is a plain entry")

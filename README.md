@@ -177,7 +177,46 @@ parent.createDirectory(stored, vault.newDirectory(), writer);   // or createSyml
 | `dirFile()` / `symlinkFile()` | `<hash>.c9s/dir.c9r` / `<hash>.c9s/symlink.c9r` | `<hash>.shortened.uvf/dir.uvf` / `<hash>.shortened.uvf/symlink.uvf` |
 | `sidecarFile()` | `<hash>.c9s/name.c9s`, inside the entry | `<hash>.original.uvf`, next to the entry (`isSidecar` hides it when listing) |
 
-`unshorten(shortenedName, sidecarContents)` returns the full name only if the contents hash to the entry's name (and, for UVF, exceed the threshold); otherwise it throws `AuthenticationFailedException`, so sidecars cannot be swapped between entries. Everything about I/O stays with the caller: reading, writing and deleting sidecars, re-evaluating the name on every move, and caching verified sidecars. Conflicting copies created by sync services (`<hash>.shortened (1).uvf`) are not recognized as shortened entries. An application that applies no shortening must not access a UVF vault whose `nameShorteningThreshold()` is not `-1`.
+`unshorten(shortenedName, sidecarContents)` returns the full name only if the contents hash to the entry's name (and, for UVF, exceed the threshold); otherwise it throws `AuthenticationFailedException`, so sidecars cannot be swapped between entries. Everything about I/O stays with the caller: reading, writing and deleting sidecars, re-evaluating the name on every move, and caching verified sidecars. An application that applies no shortening must not access a UVF vault whose `nameShorteningThreshold()` is not `-1`.
+
+#### Listing a UVF directory: conflicting copies
+
+A sync service may leave conflicting copies behind (`<hash>.shortened (1).uvf`, `<hash>.original (1).uvf`), and may store a name as is that became too long by such a suffix. `isShortened` and `isSidecar` recognize regular names only, so these entries have to be repaired while listing a directory. `NameShortener.UVF_SHORTENED_NAME` and `NameShortener.UVF_SIDECAR_NAME` are the patterns that also match the copies, with the groups `hash` and `suffix`:
+
+1. Hide every entry matching `UVF_SIDECAR_NAME`.
+2. For an entry matching `UVF_SHORTENED_NAME`, read and verify the sidecar of its hash and insert the suffix, if any, before the last extension of the original name.
+3. If `shorten(name)` yields a stored name other than the one the entry was found at, write the sidecar of the resulting name, then move the entry without replacing an existing one. The previous sidecar is kept, it still belongs to `<hash>.shortened.uvf`.
+4. Report the name only if all of this succeeded. Every long name passed to the layer above then has its `<hash>.shortened.uvf` and `<hash>.original.uvf`; an entry that cannot be repaired (e.g. on read-only storage) is not reported.
+
+```java
+NameShortener shortener = vault.nameShortener();  // only if shortener.threshold() != NameShortener.DISABLED
+for (String entryName : entryNames) {             // the names found in the directory dir, collected before any of them is moved
+	if (NameShortener.UVF_SIDECAR_NAME.matcher(entryName).matches()) {
+		continue; // sidecars and their conflicting copies are hidden
+	}
+	try {
+		String name = entryName;
+		Matcher m = NameShortener.UVF_SHORTENED_NAME.matcher(entryName);
+		if (m.matches()) {
+			String shortenedName = m.group("hash") + ".shortened.uvf";
+			byte[] sidecar = Files.readAllBytes(dir.resolve(shortener.sidecarFile(shortenedName)));
+			String original = shortener.unshorten(shortenedName, sidecar); // verifies that the sidecar belongs to this hash
+			int extension = original.lastIndexOf('.') < 0 ? original.length() : original.lastIndexOf('.');
+			name = original.substring(0, extension) + m.group("suffix") + original.substring(extension); // the suffix is empty unless this is a conflicting copy
+		}
+		ShortenedVaultNode shortened = shortener.shorten(name); // null if the name is not long
+		if (shortened != null && !shortened.shortenedName().equals(entryName)) { // a conflicting copy, or a long name stored as is
+			Files.write(dir.resolve(shortened.sidecarFile()), shortened.sidecarContents()); // sidecar first
+			Files.move(dir.resolve(entryName), dir.resolve(shortened.shortenedName())); // fails if the target exists
+		}
+		names.add(name);
+	} catch (IOException | AuthenticationFailedException | IllegalArgumentException e) {
+		// rejected: sidecar missing or not matching, reserved name, or the entry could not be repaired
+	}
+}
+```
+
+The name of a repaired conflicting copy (`<ciphertext> (1).uvf`) is not a valid ciphertext name. Giving it a new cleartext name is up to the layer above; cryptolib resolves no conflicts itself, for neither format.
 
 Two complete examples are compiled and run with the tests: [`Cvf8Example`](src/test/java/org/cryptomator/cryptolib/examples/Cvf8Example.java) handles name encryption and shortening in one place (which works for UVF as well), [`UvfExample`](src/test/java/org/cryptomator/cryptolib/examples/UvfExample.java) stacks name encryption on top of a key-less shortening storage layer.
 

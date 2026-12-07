@@ -38,7 +38,7 @@ import java.util.Set;
  * The unprotected per-recipient headers only carry {@code kid}, {@code alg} and the password recipient's Argon2 parameters; algorithms and public keys are taken from the payload's
  * {@code recipientDetails} and verified against the headers on unlock.
  *
- * @see <a href="https://github.com/encryption-alliance/unified-vault-format/tree/develop/vault%20metadata">UVF vault metadata</a>
+ * @see <a href="https://github.com/encryption-alliance/unified-vault-format/tree/develop/vault-metadata">UVF vault metadata</a>
  */
 final class UvfMetadataCodec {
 

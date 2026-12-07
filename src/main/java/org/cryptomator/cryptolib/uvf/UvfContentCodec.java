@@ -32,7 +32,7 @@ import static org.cryptomator.cryptolib.uvf.Constants.PAYLOAD_SIZE;
 /**
  * UVF file format {@code AES-256-GCM-32k}: header = magic ‖ seed id ‖ nonce ‖ AES-GCM(file key) ‖ tag (68 bytes), chunks = nonce ‖ AES-GCM(payload ≤ 32740) ‖ tag (≤ 32768 bytes).
  *
- * @see <a href="https://github.com/encryption-alliance/unified-vault-format/blob/develop/file%20content%20encryption/AES-256-GCM.md">AES-256-GCM file content encryption</a>
+ * @see <a href="https://github.com/encryption-alliance/unified-vault-format/blob/develop/file-content-encryption/AES-256-GCM.md">AES-256-GCM file content encryption</a>
  */
 final class UvfContentCodec implements ChunkCodec {
 

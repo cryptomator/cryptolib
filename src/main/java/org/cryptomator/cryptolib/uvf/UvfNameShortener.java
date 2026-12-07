@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -27,8 +28,6 @@ public final class UvfNameShortener implements NameShortener {
 	private static final String SIDECAR_SUFFIX = ".original.uvf";
 	private static final int TRUNCATED_HASH_BYTES = 20;
 	private static final int HASH_LENGTH = 32; // 160 bits in base32
-	private static final Pattern SHORTENED_NAME = Pattern.compile("[A-Z2-7]{32}\\.shortened\\.uvf");
-	private static final Pattern SIDECAR_NAME = Pattern.compile("[A-Z2-7]{32}\\.original\\.uvf");
 
 	private final int threshold;
 
@@ -81,12 +80,18 @@ public final class UvfNameShortener implements NameShortener {
 
 	@Override
 	public boolean isShortened(String entryName) {
-		return threshold != DISABLED && SHORTENED_NAME.matcher(entryName).matches();
+		return threshold != DISABLED && isRegular(UVF_SHORTENED_NAME, entryName);
 	}
 
 	@Override
 	public boolean isSidecar(String entryName) {
-		return threshold != DISABLED && SIDECAR_NAME.matcher(entryName).matches();
+		return threshold != DISABLED && isRegular(UVF_SIDECAR_NAME, entryName);
+	}
+
+	// conflicting copies, i.e. names with a suffix, are left to the caller
+	private static boolean isRegular(Pattern pattern, String entryName) {
+		Matcher matcher = pattern.matcher(entryName);
+		return matcher.matches() && matcher.group("suffix").isEmpty();
 	}
 
 	@Override
