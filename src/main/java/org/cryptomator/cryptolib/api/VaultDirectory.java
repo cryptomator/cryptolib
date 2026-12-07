@@ -65,7 +65,8 @@ public interface VaultDirectory {
 	 *
 	 * @param ciphertextName The child's full ciphertext name including the extension ({@code *.c9r} / {@code *.uvf}); for shortened entries the result of {@link NameShortener#unshorten(String, byte[])}
 	 * @return The child's cleartext name
-	 * @throws AuthenticationFailedException If the name is unauthentic or does not belong to this directory
+	 * @throws AuthenticationFailedException If the name is unauthentic or does not belong to this directory, or if the decrypted name must not be exposed: it is empty, {@code .} or
+	 * {@code ..}, contains {@code /} or NUL, or (Unified Vault Format) is not in Unicode Normalization Form C
 	 * @throws IllegalArgumentException If {@code ciphertextName} is not a ciphertext node name (e.g. {@code dirid.c9r} or a shortened name)
 	 */
 	String decryptName(String ciphertextName) throws AuthenticationFailedException;

@@ -85,7 +85,7 @@ final class UvfNames {
 	 * @param dirId The id of the directory containing the file (associated data)
 	 * @param seedId The directory's seed
 	 * @return The cleartext file name
-	 * @throws AuthenticationFailedException If the ciphertext is unauthentic, malformed or not canonically encoded, or the decrypted name is not a valid file name
+	 * @throws AuthenticationFailedException If the ciphertext is unauthentic, malformed or not canonically encoded, or the decrypted name is not a valid file name or not in NFC
 	 */
 	String decryptName(String ciphertextName, byte[] dirId, int seedId) throws AuthenticationFailedException {
 		try (DestroyableSecretKey key = keys(seedId).sivKey.copy()) {
@@ -94,7 +94,11 @@ final class UvfNames {
 				throw new IllegalArgumentException("Non-canonical base64url"); // e.g. non-zero trailing bits: the file system's name uniqueness must apply to the ciphertext
 			}
 			byte[] cleartext = AES_SIV.decrypt(key, encrypted, dirId);
-			return CleartextNames.validate(new String(cleartext, UTF_8));
+			String name = CleartextNames.validate(new String(cleartext, UTF_8));
+			if (!Normalizer.isNormalized(name, Normalizer.Form.NFC)) {
+				throw new AuthenticationFailedException("Decrypted name is not in Unicode Normalization Form C"); // encryptName normalizes, so such a name could be listed but never looked up
+			}
+			return name;
 		} catch (UnauthenticCiphertextException | IllegalArgumentException | IllegalBlockSizeException e) {
 			throw new AuthenticationFailedException("Invalid Ciphertext.", e);
 		}

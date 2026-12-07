@@ -1,6 +1,8 @@
 package org.cryptomator.cryptolib.uvf;
 
 import org.cryptomator.cryptolib.api.AuthenticationFailedException;
+import org.cryptomator.cryptolib.common.DestroyableSecretKey;
+import org.cryptomator.siv.SivMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +12,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -97,6 +101,18 @@ class UvfNamesTest {
 	@ValueSource(strings = {"", ".", "..", "a/b", "/", "a\u0000b"})
 	void testInvalidCleartextNames(String name) {
 		String encrypted = names.encryptName(name, ROOT_DIR_ID, UvfPayloadTest.TEST_SEED_ID);
+		Assertions.assertThrows(AuthenticationFailedException.class, () -> names.decryptName(encrypted, ROOT_DIR_ID, UvfPayloadTest.TEST_SEED_ID));
+	}
+
+	@Test
+	@DisplayName("a decrypted name that is not in NFC is rejected")
+	void testNonNfcCleartextName() {
+		byte[] nfdName = Normalizer.normalize("\u00FCber.txt", Normalizer.Form.NFD).getBytes(StandardCharsets.UTF_8); // encryptName would normalize it to NFC, so encrypt it directly
+		byte[] ciphertext;
+		try (DestroyableSecretKey sivKey = payload.subKey(UvfPayloadTest.TEST_SEED_ID, 64, Constants.KDF_CONTEXT_SIV, "AES")) {
+			ciphertext = new SivMode().encrypt(sivKey, nfdName, ROOT_DIR_ID);
+		}
+		String encrypted = Base64.getUrlEncoder().withoutPadding().encodeToString(ciphertext);
 		Assertions.assertThrows(AuthenticationFailedException.class, () -> names.decryptName(encrypted, ROOT_DIR_ID, UvfPayloadTest.TEST_SEED_ID));
 	}
 
