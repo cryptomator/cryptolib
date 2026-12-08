@@ -13,6 +13,7 @@ import org.cryptomator.cryptolib.api.UvfUnlockedVault;
 import org.cryptomator.cryptolib.api.VaultConfigLoadException;
 import org.cryptomator.cryptolib.api.VaultKeyInvalidException;
 import org.cryptomator.cryptolib.api.VaultRollbackException;
+import org.cryptomator.cryptolib.common.ReseedingSecureRandom;
 import org.cryptomator.cryptolib.internal.RecoveryKeys;
 import org.jspecify.annotations.Nullable;
 
@@ -125,7 +126,7 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 		UvfPayload payload = decryptAndValidate(key);
 		try {
 			ECKey recoveryKey = recoveryPublicKey(payload);
-			return new UvfVault(payload, jwe.getHeader(), encoded, key, recoveryKey, csprng);
+			return new UvfVault(payload, jwe.getHeader(), encoded, key, recoveryKey, ReseedingSecureRandom.create(csprng));
 		} catch (RuntimeException e) {
 			payload.destroy();
 			throw e;
@@ -140,7 +141,7 @@ public final class UvfLockedVaultImpl implements UvfLockedVault {
 		UvfPayload payload = decryptAndValidate(privateKey);
 		try {
 			ECKey keyPair = new ECKey.Builder(recoveryPublicKey(payload)).privateKey(recoveryKey).build();
-			return new UvfVault(payload, jwe.getHeader(), encoded, null, keyPair, csprng); // retains the key pair for serializedRecoveryKey()
+			return new UvfVault(payload, jwe.getHeader(), encoded, null, keyPair, ReseedingSecureRandom.create(csprng)); // retains the key pair for serializedRecoveryKey()
 		} catch (RuntimeException e) {
 			payload.destroy();
 			throw e;

@@ -42,8 +42,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 
 	private final UvfPayload payload;
 	private final JWEHeader protectedHeader; // as read or created; its vendor-specific parameters are replaced by vendorHeaderParams when serializing
-	private final SecureRandom csprng;
-	private final SecureRandom random;
+	private final SecureRandom random; // the source of all random values: seeds, salts, nonces, file content keys and directory ids
 	private final UvfContentCodec codec;
 	private final UvfNames names;
 	private final NameShortener nameShortener;
@@ -54,27 +53,21 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	private byte @Nullable [] serialized; // the last serialization (or the file the vault was unlocked from) while nothing changed, else null
 	private boolean rotationRequired = false; // a recipient was replaced and no seed added since
 
-	UvfVault(UvfPayload payload, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng) {
-		this(payload, protectedHeader, serialized, keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
-	}
-
 	/**
 	 * @param payload The decrypted payload
 	 * @param protectedHeader The protected header to serialize with
 	 * @param serialized The file this vault was unlocked from, or {@code null} for a new vault (whose initial seed counts as freshly added)
 	 * @param keyEncryptionKey The key encryption key, {@code null} after recovery
 	 * @param recoveryKey The recovery key (public, optionally with private part), {@code null} for a new vault
-	 * @param csprng A cryptographically secure random number generator
-	 * @param random The random number generator for nonces and directory ids (visible for testing)
+	 * @param random The source of all random values, used as is; the public entry points pass a {@link ReseedingSecureRandom} seeded from the caller's generator
 	 */
-	UvfVault(UvfPayload payload, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom csprng, SecureRandom random) {
+	UvfVault(UvfPayload payload, JWEHeader protectedHeader, byte @Nullable [] serialized, @Nullable OctetSequenceKey keyEncryptionKey, @Nullable ECKey recoveryKey, SecureRandom random) {
 		super(UvfContentCodec.LAYOUT);
 		this.payload = payload;
 		this.protectedHeader = protectedHeader;
 		this.serialized = serialized == null ? null : serialized.clone();
 		this.keyEncryptionKey = keyEncryptionKey;
 		this.recoveryKey = recoveryKey;
-		this.csprng = csprng;
 		this.random = random;
 		this.codec = new UvfContentCodec(payload, random);
 		this.names = new UvfNames(payload);
@@ -86,19 +79,19 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	/**
 	 * Creates a new vault, see {@link UvfUnlockedVault#create(SecureRandom, UvfKeyEncryptionKey, UvfRecoveryKey, int)}.
 	 *
-	 * @param csprng A cryptographically secure random number generator
+	 * @param random The source of all random values (KDF salt, seeds, nonces, file content keys, directory ids), used as is and asked for them in the order they are needed
 	 * @param keyEncryptionKey The password or member key
 	 * @param recoveryKey The recovery key
 	 * @param nameShorteningThreshold The name shortening threshold
 	 * @return The new, unlocked vault
 	 */
-	public static UvfVault create(SecureRandom csprng, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, int nameShorteningThreshold) {
-		return create(UvfPayload.create(csprng, nameShorteningThreshold), keyEncryptionKey, recoveryKey, csprng, ReseedingSecureRandom.create(csprng));
+	public static UvfVault create(SecureRandom random, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, int nameShorteningThreshold) {
+		return create(UvfPayload.create(random, nameShorteningThreshold), keyEncryptionKey, recoveryKey, random);
 	}
 
 	// visible for testing: a new vault around a given payload; its initial seed is fresh, so the initial recipients need no rotation
-	static UvfVault create(UvfPayload payload, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, SecureRandom csprng, SecureRandom random) {
-		UvfVault vault = new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, csprng, random);
+	static UvfVault create(UvfPayload payload, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, SecureRandom random) {
+		UvfVault vault = new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, random);
 		vault.applyKeyEncryptionKey(keyEncryptionKey);
 		vault.applyRecoveryKey(recoveryKey);
 		return vault;
@@ -195,7 +188,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 	@Override
 	public int addSeed() {
 		assertNotDestroyed();
-		int seedId = payload.addSeed(csprng);
+		int seedId = payload.addSeed(random);
 		markDirty();
 		rotationRequired = false;
 		return seedId;
@@ -233,7 +226,7 @@ public final class UvfVault extends AbstractUnlockedVault implements UvfUnlocked
 			key = new OctetSequenceKey.Builder(memberKey).keyID(keyEncryptionKey.kid()).algorithm(JWEAlgorithm.A256KW).build();
 			vendorMembers = Collections.emptyMap();
 		} else if (password != null && argon2Params != null) {
-			vendorMembers = Argon2Kdf.newHeaderParams(argon2Params, csprng);
+			vendorMembers = Argon2Kdf.newHeaderParams(argon2Params, random);
 			byte[] kek = Argon2Kdf.deriveKey(password, vendorMembers);
 			try {
 				key = new OctetSequenceKey.Builder(kek).keyID(keyEncryptionKey.kid()).algorithm(JWEAlgorithm.A256KW).build();

@@ -1,5 +1,6 @@
 package org.cryptomator.cryptolib.api;
 
+import org.cryptomator.cryptolib.common.ReseedingSecureRandom;
 import org.cryptomator.cryptolib.uvf.UvfVault;
 import org.jspecify.annotations.Nullable;
 
@@ -30,7 +31,7 @@ public interface UvfUnlockedVault extends UnlockedVault {
 	 * @throws IllegalArgumentException If {@code nameShorteningThreshold} is invalid
 	 */
 	static UvfUnlockedVault create(SecureRandom csprng, UvfKeyEncryptionKey keyEncryptionKey, UvfRecoveryKey recoveryKey, int nameShorteningThreshold) {
-		return UvfVault.create(csprng, keyEncryptionKey, recoveryKey, nameShorteningThreshold);
+		return UvfVault.create(ReseedingSecureRandom.create(csprng), keyEncryptionKey, recoveryKey, nameShorteningThreshold);
 	}
 
 	/**

@@ -91,7 +91,7 @@ class UvfVaultTest {
 		UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
 		payload.removeRecipient("com.example.vaultpassword");
 		payload.removeRecipient("com.example.userkey.42");
-		return new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, CSPRNG, CSPRNG);
+		return new UvfVault(payload, UvfMetadataCodec.newProtectedHeader(), null, null, null, CSPRNG);
 	}
 
 	// the same vault with recipients, as if created with them
@@ -99,7 +99,7 @@ class UvfVaultTest {
 		UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
 		payload.removeRecipient("com.example.vaultpassword");
 		payload.removeRecipient("com.example.userkey.42");
-		return UvfVault.create(payload, keyEncryptionKey, recoveryKey, CSPRNG, CSPRNG);
+		return UvfVault.create(payload, keyEncryptionKey, recoveryKey, CSPRNG);
 	}
 
 	@Nested
@@ -672,7 +672,7 @@ class UvfVaultTest {
 			// a parsed header, as after unlocking a file written by another application
 			JWEHeader header = JWEHeader.parse(Base64URL.encode("{\"enc\":\"A256GCM\",\"cty\":\"json\",\"crit\":[\"uvf.spec.version\"],\"uvf.spec.version\":1,\"jku\":\"https://example.com/jwks\",\"uvf.future\":7,\"com.example.param\":\"x\"}"));
 			byte[] config;
-			try (UvfVault vault = new UvfVault(payload, header, null, null, null, CSPRNG, CSPRNG)) {
+			try (UvfVault vault = new UvfVault(payload, header, null, null, null, CSPRNG)) {
 				vault.setKeyEncryptionKey(UvfKeyEncryptionKey.password("secret", CHEAP));
 				vault.setRecoveryKey(UvfRecoveryKey.of((ECPublicKey) recoveryKey.getPublic()));
 				vault.addSeed();
@@ -705,7 +705,7 @@ class UvfVaultTest {
 				UvfPayload payload = UvfPayload.parse(UvfPayloadTest.SPEC_PAYLOAD);
 				payload.removeRecipient("com.example.vaultpassword");
 				payload.removeRecipient("com.example.userkey.42");
-				try (UvfVault vault = UvfVault.create(payload, keyEncryptionKey, UvfRecoveryKey.generate(CSPRNG), CSPRNG, CSPRNG)) {
+				try (UvfVault vault = UvfVault.create(payload, keyEncryptionKey, UvfRecoveryKey.generate(CSPRNG), CSPRNG)) {
 					UvfPayload.RecipientDetails details = payload.recipientDetails().get(keyEncryptionKey.kid());
 					Map<String, Object> vendorMembers = new LinkedHashMap<>(details.vendorMembers);
 					vendorMembers.put("com.example.confidential", "s3cret");
