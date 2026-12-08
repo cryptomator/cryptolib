@@ -18,6 +18,7 @@ Changes to prior versions can be found on the [Github release page](https://gith
 * All APIs deprecated in 2.x: `CipherSupplier.for*`, `MacSupplier.withKey`, `MessageDigestSupplier.get`, `MasterkeyFileAccess.readAllegedVaultVersion` and the `vaultVersion` parameter of `persist` (the file always records 999).
 * `ObjectPool` and the pooling of `Cipher`/`Mac`/`MessageDigest` instances: `CipherSupplier`, `MacSupplier` and `MessageDigestSupplier` now return fresh JCA objects. On current JDKs instantiation costs well under a microsecond, which is negligible against the work per chunk, and the pool was a contention point under parallel load.
 * `P384KeyPair`, `ECKeyPair`, `Pkcs12Helper` and the PKCS#12 exceptions. `X509CertBuilder` stays.
+* The public constructor `ReseedingSecureRandom(seeder, csprng, reseedAfter, seedLength)`; use `ReseedingSecureRandom.create(seeder)`.
 * The dependency on Guava (`com.google.guava:guava`, together with its `failureaccess` and `listenablefuture` artifacts). Base64 now uses `java.util.Base64`, the base32 directory hashes use BouncyCastle's `Base32`.
 
 ### Changed
@@ -30,7 +31,8 @@ Changes to prior versions can be found on the [Github release page](https://gith
 * BouncyCastle is no longer shaded into the jar; `org.bouncycastle:bcpkix-jdk18on` is now a regular (transitive) dependency.
 * Added `com.nimbusds:nimbus-jose-jwt` as a dependency (vault config handling for `vault.cryptomator` and `vault.uvf`).
 * Added `org.jspecify:jspecify` for nullness annotations; the public API is `@NullMarked` (`requires static org.jspecify` in the module descriptor).
-* Multi-release jar now has exactly two layers: Java 8 (base) and Java 25 (`module-info`, sealed API roots). JDK 25 is required to build.
+* `ReseedingSecureRandom`, from which vaults draw nonces, file content keys and directory ids, is now a NIST SP 800-90A DRBG with 256 bit security strength instead of SHA1PRNG, whose 160 bit state was below the strength of the keys drawn from it. It takes all its entropy from the given seeder (48 seed bytes when it is created, no longer on first use, and for every reseed after 2^30 bytes), buffers its output so that small requests stay cheap, and is thread-safe without serializing callers. The DRBG is BouncyCastle's Hash_DRBG with SHA-256 on Java 8 and Android. On Java 25 and newer it is the JDK's own (JEP 273) with the mechanism and algorithm the platform is configured for (security property `securerandom.drbg.config`, by default Hash_DRBG with SHA-256, too); a configuration that cannot provide 256 bit strength is refused with an `IllegalStateException` by `ReseedingSecureRandom.create` and hence when a vault is created or unlocked.
+* Multi-release jar now has exactly two layers: Java 8 (base) and Java 25 (`module-info`, sealed API roots, JDK-backed DRBG). JDK 25 is required to build.
 
 
 ## [2.4.0](https://github.com/cryptomator/cryptolib/releases/tag/2.4.0) - 2026-10-26

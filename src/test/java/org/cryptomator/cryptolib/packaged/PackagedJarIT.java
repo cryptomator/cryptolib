@@ -15,24 +15,29 @@ import org.cryptomator.cryptolib.api.UvfRecoveryKey;
 import org.cryptomator.cryptolib.api.UvfUnlockedVault;
 import org.cryptomator.cryptolib.api.VaultDirectory;
 import org.cryptomator.cryptolib.api.VaultNode;
+import org.cryptomator.cryptolib.common.ReseedingSecureRandom;
 import org.cryptomator.cryptolib.examples.Cvf8Example;
 import org.cryptomator.cryptolib.examples.UvfExample;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.security.Security;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -43,6 +48,7 @@ import java.util.stream.Stream;
 class PackagedJarIT {
 
 	private static final SecureRandom CSPRNG = new SecureRandom();
+	private static final String DRBG_CONFIG = "securerandom.drbg.config"; // the security property the JDK's DRBG reads its mechanism and algorithm from
 	// example from the UVF file name shortening specification
 	private static final String SPEC_EXAMPLE_NAME = "cAp6_KasM-0d74bYyP1eOpweCA4NGgwjVfDGc6heAlXbLIVq2tMWskWpw-DGgyoC63Tjjs3weXCL3hjGfQlP_uJDocVs7kxvIKDEsnHk2GYEnbLGJgCsYcIahvxW9PLxkIXowBkEcaedqWWZNmW0Cv0e9-EaPHmiveg-uvH7Hdp0vxEbxqxRioJBDN1jmVVfV-rE8fCa6ijyBJXYem0IvMLYl4wNgi0G.uvf";
 	// a cleartext name whose ciphertext name exceeds the shortening threshold of the examples
@@ -214,6 +220,19 @@ class PackagedJarIT {
 		Assertions.assertFalse(Files.exists(dir.resolve(hash + ".shortened (1).uvf")));
 		Assertions.assertFalse(Files.exists(dir.resolve(storedAsIs)));
 		Assertions.assertEquals(names, new HashSet<>(storage.list("d")), "repaired entries are listed as regular ones");
+	}
+
+
+	@Test
+	@DisplayName("on Java 25 ReseedingSecureRandom refuses a DRBG configuration that cannot provide 256 bit strength")
+	void testReseedingSecureRandomWithWeakDrbg() {
+		String previousConfig = Security.getProperty(DRBG_CONFIG);
+		Security.setProperty(DRBG_CONFIG, "CTR_DRBG,AES-128");
+		try {
+			Assertions.assertThrows(IllegalStateException.class, () -> ReseedingSecureRandom.create(CSPRNG));
+		} finally {
+			Security.setProperty(DRBG_CONFIG, previousConfig == null ? "" : previousConfig);
+		}
 	}
 
 	// the names of all files and directories below the given directory
