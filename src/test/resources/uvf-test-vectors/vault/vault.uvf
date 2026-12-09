@@ -1,0 +1,17 @@
+{
+    "protected": "eyJlbmMiOiJBMjU2R0NNIiwiY3R5IjoianNvbiIsImNyaXQiOlsidXZmLnNwZWMudmVyc2lvbiJdLCJ1dmYuc3BlYy52ZXJzaW9uIjoxfQ",
+    "recipients": [
+        {
+            "header": {
+                "alg": "PBES2-HS512+A256KW",
+                "kid": "com.example.vaultpassword",
+                "p2s": "nkW6HzC1Z8bNnx2JOnOz3A",
+                "p2c": 1000
+            },
+            "encrypted_key": "HNZULlFN0gb4t8htctaPPtbM8qvHse0o1uW0iM8HfEPQ0HRVkACQJA"
+        }
+    ],
+    "iv": "rsWyqKNnB7yvQ7hT",
+    "ciphertext": "G3EAcoxcKJYP5F7MpoqgffJvAL66UMs88vxjMfT1iIQuGq4JA_XpI4vQudQiTkW_Jz6KYQoVWrJveH4eWDpkSttQNuj-ttBNcMk8YAWwQ7xOst-o4dvJIAyAwMWCB0QjiEYZnv1dSY03BlJgERRVE-YHUwJ9IdNGneMmKPp_qC9zeaCj-0oosTyDAX9yzdJ9bkrjsNRzbK9xVXG5E_TWMRtY-1vs6y5eq0u6blv1LcoFjIBf1sN_xBq4o9JUDU9niTlER57x7BzIPcMtAkMcPqoKxUdAPh-0o_3jpUDRDbkT1GkSJDNaJSqPfNJfg1QaCEN0FcfHH0fnQtwluwXEdevH7gqGPzuZITxZtc8CwqRTVKVz-LB1WORRMVhXcYHReYIw89lXedraxSECnL8J5TGHRFQKW-Ci9_j1IJuos3T-BqojeLj96tfg6HLLFoaMrE6T95g_Vjb_Xjtn73X8BeA1yMdftwpFIBRTliMxobgXnal2unlX38zUpemIIn8wfxX6I79Vfl5xkPUdSGG2FdtlVOsaS7_Hocf9A7FMe_7Y_kNOIfRJ7Og_uURQbh_j-wqIKIuU-zPU-CQWpfmLK8UdXNCv-SmTLBzmYpjqXc3sJPGLkw",
+    "tag": "agr20MVSakvK_Pga2jT8bQ"
+}
