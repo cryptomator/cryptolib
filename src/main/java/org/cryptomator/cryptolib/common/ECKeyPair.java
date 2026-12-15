@@ -30,6 +30,7 @@ public class ECKeyPair implements Destroyable {
 	}
 
 	public KeyPair keyPair() {
+		Preconditions.checkState(!destroyed);
 		return keyPair;
 	}
 

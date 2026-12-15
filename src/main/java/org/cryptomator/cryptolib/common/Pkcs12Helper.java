@@ -10,6 +10,7 @@ import java.security.KeyStoreException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.UnrecoverableKeyException;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.time.Period;
@@ -68,7 +69,11 @@ class Pkcs12Helper {
 			KeyStore keyStore = getKeyStore();
 			keyStore.load(in, pw);
 			PrivateKey sk = (PrivateKey) keyStore.getKey(KEYSTORE_ALIAS_KEY, pw);
-			PublicKey pk = keyStore.getCertificate(KEYSTORE_ALIAS_CERT).getPublicKey();
+			Certificate cert = keyStore.getCertificate(KEYSTORE_ALIAS_CERT);
+			if (cert == null) {
+				throw new Pkcs12Exception("Failed to load PKCS12 file. Missing certificate entry.", null);
+			}
+			PublicKey pk = cert.getPublicKey();
 			return new KeyPair(pk, sk);
 		} catch (UnrecoverableKeyException e) {
 			throw new Pkcs12PasswordException(e);
