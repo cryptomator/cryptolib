@@ -41,6 +41,26 @@ public class ScryptTest {
 	}
 
 	@Test
+	@DisplayName("repeated derivations yield identical results and leave the inputs unmodified")
+	public void testRepeatedDerivation() {
+		byte[] passphrase = "pleaseletmein".getBytes(US_ASCII);
+		byte[] longPassphrase = new byte[100];
+		java.util.Arrays.fill(longPassphrase, (byte) 'x');
+		byte[] salt = "SodiumChloride".getBytes(US_ASCII);
+
+		byte[] first = Scrypt.scrypt(passphrase, salt, 16, 8, 32);
+		byte[] firstLong = Scrypt.scrypt(longPassphrase, salt, 16, 8, 32);
+		byte[] second = Scrypt.scrypt(passphrase, salt, 16, 8, 32);
+		byte[] secondLong = Scrypt.scrypt(longPassphrase, salt, 16, 8, 32);
+
+		Assertions.assertArrayEquals(first, second);
+		Assertions.assertArrayEquals(firstLong, secondLong);
+		Assertions.assertFalse(java.util.Arrays.equals(first, firstLong));
+		Assertions.assertArrayEquals("pleaseletmein".getBytes(US_ASCII), passphrase, "passphrase must not be modified");
+		Assertions.assertArrayEquals("SodiumChloride".getBytes(US_ASCII), salt, "salt must not be modified");
+	}
+
+	@Test
 	public void testPleaseLetMeInString() {
 		byte[] key = Scrypt.scrypt("pleaseletmein", "SodiumChloride".getBytes(US_ASCII), 16384, 8, 64);
 		byte[] expected = new byte[] { //

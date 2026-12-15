@@ -19,6 +19,9 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 public class FileHeaderCryptorImplTest {
 
@@ -65,6 +68,27 @@ public class FileHeaderCryptorImplTest {
 		byte[] ciphertext = BaseEncoding.base64().decode("AAAAAAAAAAAAAAAAAAAAACNqP4ddv3Z2rUiiFJKEIIdTD4r7x0U2ualjtPHEy3OLzqdAPU1ga24VjC86+zlHN49BfMdzvHF3f9EE0LSnRLSsu6ps3IRcJg==");
 		FileHeader header = headerCryptor.decryptHeader(ByteBuffer.wrap(ciphertext));
 		Assertions.assertEquals(header.getReserved(), -1l);
+	}
+
+	@Test
+	public void testCreateWipesContentKeySourceArray() {
+		List<byte[]> generated = new ArrayList<>();
+		SecureRandom random = new SecureRandom() {
+			@Override
+			public void nextBytes(byte[] bytes) {
+				Arrays.fill(bytes, (byte) 0x42);
+				generated.add(bytes);
+			}
+		};
+		FileHeaderCryptorImpl cryptor = new FileHeaderCryptorImpl(new Masterkey(new byte[64]), random);
+
+		FileHeaderImpl header = FileHeaderImpl.cast(cryptor.create());
+
+		Assertions.assertEquals(2, generated.size()); // nonce and content key
+		byte[] expectedKey = new byte[FileHeaderImpl.Payload.CONTENT_KEY_LEN];
+		Arrays.fill(expectedKey, (byte) 0x42);
+		Assertions.assertArrayEquals(expectedKey, header.getPayload().getContentKey().getEncoded());
+		Assertions.assertArrayEquals(new byte[FileHeaderImpl.Payload.CONTENT_KEY_LEN], generated.get(1));
 	}
 
 	@Test

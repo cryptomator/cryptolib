@@ -14,6 +14,7 @@ import org.cryptomator.cryptolib.common.DestroyableSecretKey;
 
 import javax.security.auth.Destroyable;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 class FileHeaderImpl implements FileHeader, Destroyable {
 
@@ -91,8 +92,12 @@ class FileHeaderImpl implements FileHeader, Destroyable {
 			Preconditions.checkArgument(cleartextPayloadBuf.remaining() == SIZE, "invalid payload buffer length");
 			long reserved = cleartextPayloadBuf.getLong();
 			byte[] contentKeyBytes = new byte[CONTENT_KEY_LEN];
-			cleartextPayloadBuf.get(contentKeyBytes);
-			return new Payload(reserved, contentKeyBytes);
+			try {
+				cleartextPayloadBuf.get(contentKeyBytes);
+				return new Payload(reserved, contentKeyBytes);
+			} finally {
+				Arrays.fill(contentKeyBytes, (byte) 0x00); // the payload holds its own copy
+			}
 		}
 
 		ByteBuffer encode() {

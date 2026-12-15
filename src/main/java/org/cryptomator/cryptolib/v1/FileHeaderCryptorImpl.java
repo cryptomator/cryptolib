@@ -44,8 +44,12 @@ class FileHeaderCryptorImpl implements FileHeaderCryptor {
 		random.nextBytes(nonce);
 		byte[] contentKey = new byte[FileHeaderImpl.Payload.CONTENT_KEY_LEN];
 		random.nextBytes(contentKey);
-		FileHeaderImpl.Payload payload = new FileHeaderImpl.Payload(-1, contentKey);
-		return new FileHeaderImpl(nonce, payload);
+		try {
+			FileHeaderImpl.Payload payload = new FileHeaderImpl.Payload(-1, contentKey);
+			return new FileHeaderImpl(nonce, payload);
+		} finally {
+			Arrays.fill(contentKey, (byte) 0x00); // the payload holds its own copy
+		}
 	}
 
 	@Override

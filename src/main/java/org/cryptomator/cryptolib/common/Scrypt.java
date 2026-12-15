@@ -76,27 +76,40 @@ public class Scrypt {
 			 ObjectPool.Lease<Mac> mac = MacSupplier.HMAC_SHA256.keyed(key)) {
 
 			byte[] DK = new byte[keyLengthInBytes];
-			byte[] B;
-			byte[] XY;
-			byte[] V;
+			byte[] B = null;
+			byte[] XY = null;
+			byte[] V = null;
 			try {
-				B = new byte[128 * blockSize * P];
-				XY = new byte[256 * blockSize];
-				V = new byte[128 * blockSize * costParam];
-			} catch (OutOfMemoryError e) {
-				// a failed allocation leaves the heap untouched, so it is safe to recover from it
-				throw new IllegalArgumentException("Insufficient memory for parameters N and r", e);
+				try {
+					B = new byte[128 * blockSize * P];
+					XY = new byte[256 * blockSize];
+					V = new byte[128 * blockSize * costParam];
+				} catch (OutOfMemoryError e) {
+					// a failed allocation leaves the heap untouched, so it is safe to recover from it
+					throw new IllegalArgumentException("Insufficient memory for parameters N and r", e);
+				}
+
+				pbkdf2(mac.get(), salt, 1, B, P * 128 * blockSize);
+
+				for (int i = 0; i < P; i++) {
+					smix(B, i * 128 * blockSize, blockSize, costParam, V, XY);
+				}
+
+				pbkdf2(mac.get(), B, 1, DK, keyLengthInBytes);
+
+				return DK;
+			} finally {
+				// V contains PBKDF2 output derived from the passphrase, B and XY are derived from it as well
+				wipe(B);
+				wipe(XY);
+				wipe(V);
 			}
+		}
+	}
 
-			pbkdf2(mac.get(), salt, 1, B, P * 128 * blockSize);
-
-			for (int i = 0; i < P; i++) {
-				smix(B, i * 128 * blockSize, blockSize, costParam, V, XY);
-			}
-
-			pbkdf2(mac.get(), B, 1, DK, keyLengthInBytes);
-
-			return DK;
+	private static void wipe(byte[] array) {
+		if (array != null) {
+			Arrays.fill(array, (byte) 0x00);
 		}
 	}
 
@@ -132,7 +145,7 @@ public class Scrypt {
 			throw new IllegalArgumentException("Requested key length too long");
 		}
 
-		byte[] U;
+		byte[] U = null;
 		byte[] T = new byte[hLen];
 		byte[] block1 = new byte[S.length + 4];
 
@@ -141,24 +154,30 @@ public class Scrypt {
 
 		System.arraycopy(S, 0, block1, 0, S.length);
 
-		for (int i = 1; i <= l; i++) {
-			block1[S.length + 0] = (byte) (i >> 24 & 0xff);
-			block1[S.length + 1] = (byte) (i >> 16 & 0xff);
-			block1[S.length + 2] = (byte) (i >> 8 & 0xff);
-			block1[S.length + 3] = (byte) (i >> 0 & 0xff);
+		try {
+			for (int i = 1; i <= l; i++) {
+				block1[S.length + 0] = (byte) (i >> 24 & 0xff);
+				block1[S.length + 1] = (byte) (i >> 16 & 0xff);
+				block1[S.length + 2] = (byte) (i >> 8 & 0xff);
+				block1[S.length + 3] = (byte) (i >> 0 & 0xff);
 
-			U = mac.doFinal(block1);
-			System.arraycopy(U, 0, T, 0, hLen);
+				U = mac.doFinal(block1);
+				System.arraycopy(U, 0, T, 0, hLen);
 
-			for (int j = 1; j < c; j++) {
-				U = mac.doFinal(U);
+				for (int j = 1; j < c; j++) {
+					U = mac.doFinal(U);
 
-				for (int k = 0; k < hLen; k++) {
-					T[k] ^= U[k];
+					for (int k = 0; k < hLen; k++) {
+						T[k] ^= U[k];
+					}
 				}
-			}
 
-			System.arraycopy(T, 0, DK, (i - 1) * hLen, (i == l ? r : hLen));
+				System.arraycopy(T, 0, DK, (i - 1) * hLen, (i == l ? r : hLen));
+			}
+		} finally {
+			wipe(U);
+			wipe(T);
+			wipe(block1);
 		}
 	}
 

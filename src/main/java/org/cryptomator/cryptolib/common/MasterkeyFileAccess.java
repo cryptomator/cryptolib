@@ -311,21 +311,27 @@ public class MasterkeyFileAccess {
 			result.scryptSalt = salt;
 			result.scryptCostParam = scryptCostParam;
 			result.scryptBlockSize = DEFAULT_SCRYPT_BLOCK_SIZE;
-			result.encMasterKey = AesKeyWrap.wrap(kek, masterkey.getEncKey());
-			result.macMasterKey = AesKeyWrap.wrap(kek, masterkey.getMacKey());
+			try (DestroyableSecretKey encKey = masterkey.getEncKey()) {
+				result.encMasterKey = AesKeyWrap.wrap(kek, encKey);
+			}
+			result.macMasterKey = AesKeyWrap.wrap(kek, macKey);
 			return result;
 		}
 	}
 
 	private static DestroyableSecretKey scrypt(CharSequence passphrase, byte[] salt, byte[] pepper, int costParam, int blockSize) {
 		byte[] saltAndPepper = new byte[salt.length + pepper.length];
-		System.arraycopy(salt, 0, saltAndPepper, 0, salt.length);
-		System.arraycopy(pepper, 0, saltAndPepper, salt.length, pepper.length);
-		byte[] kekBytes = Scrypt.scrypt(passphrase, saltAndPepper, costParam, blockSize, Masterkey.SUBKEY_LEN_BYTES);
 		try {
-			return new DestroyableSecretKey(kekBytes, Masterkey.ENC_ALG);
+			System.arraycopy(salt, 0, saltAndPepper, 0, salt.length);
+			System.arraycopy(pepper, 0, saltAndPepper, salt.length, pepper.length);
+			byte[] kekBytes = Scrypt.scrypt(passphrase, saltAndPepper, costParam, blockSize, Masterkey.SUBKEY_LEN_BYTES);
+			try {
+				return new DestroyableSecretKey(kekBytes, Masterkey.ENC_ALG);
+			} finally {
+				Arrays.fill(kekBytes, (byte) 0x00);
+			}
 		} finally {
-			Arrays.fill(kekBytes, (byte) 0x00);
+			Arrays.fill(saltAndPepper, (byte) 0x00); // contains a copy of the pepper
 		}
 	}
 
