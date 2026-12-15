@@ -57,6 +57,58 @@ public class EncryptingWritableByteChannelTest {
 	}
 
 	@Test
+	public void testEncryptionWithShortWrites() throws IOException {
+		WritableByteChannel shortWritingChannel = new WritableByteChannel() {
+			@Override
+			public int write(ByteBuffer src) throws IOException {
+				int len = Math.min(src.remaining(), 3);
+				ByteBuffer slice = src.slice();
+				slice.limit(len);
+				int written = dstFileChannel.write(slice);
+				src.position(src.position() + written);
+				return written;
+			}
+
+			@Override
+			public boolean isOpen() {
+				return dstFileChannel.isOpen();
+			}
+
+			@Override
+			public void close() throws IOException {
+				dstFileChannel.close();
+			}
+		};
+		try (EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(shortWritingChannel, cryptor)) {
+			ch.write(UTF_8.encode("hello world 1"));
+			ch.write(UTF_8.encode("hello world 2"));
+		}
+		dstFile.flip();
+		Assertions.assertEquals("hhhhh<HELLO WORL><D 1HELLO W><ORLD 2>", UTF_8.decode(dstFile).toString());
+	}
+
+	@Test
+	public void testEncryptionWithZeroByteWrites() {
+		WritableByteChannel zeroWritingChannel = new WritableByteChannel() {
+			@Override
+			public int write(ByteBuffer src) {
+				return 0;
+			}
+
+			@Override
+			public boolean isOpen() {
+				return true;
+			}
+
+			@Override
+			public void close() {
+			}
+		};
+		EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(zeroWritingChannel, cryptor);
+		Assertions.assertThrows(IOException.class, () -> ch.write(UTF_8.encode("hello world 1")));
+	}
+
+	@Test
 	public void testEncryptionOfEmptyFile() throws IOException {
 		try (EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(dstFileChannel, cryptor)) {
 			// empty, so write nothing

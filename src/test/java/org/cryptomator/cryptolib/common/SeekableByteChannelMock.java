@@ -51,6 +51,7 @@ public class SeekableByteChannelMock implements SeekableByteChannel {
 		ByteBuffer limitedSrc = src.asReadOnlyBuffer();
 		limitedSrc.limit(limitedSrc.position() + num);
 		buf.put(limitedSrc);
+		src.position(limitedSrc.position());
 		return num;
 	}
 
