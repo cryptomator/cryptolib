@@ -104,7 +104,11 @@ public interface FileContentCryptor {
 		long additionalCleartextBytes = cleartextSize % cleartextChunkSize;
 		long additionalCiphertextBytes = (additionalCleartextBytes == 0) ? 0 : additionalCleartextBytes + overheadPerChunk;
 		assert additionalCiphertextBytes >= 0;
-		return ciphertextChunkSize * numFullChunks + additionalCiphertextBytes;
+		try {
+			return Math.addExact(Math.multiplyExact(ciphertextChunkSize, numFullChunks), additionalCiphertextBytes);
+		} catch (ArithmeticException e) {
+			throw new IllegalArgumentException("Method not defined for input value " + cleartextSize + ", resulting ciphertext size exceeds Long.MAX_VALUE", e);
+		}
 	}
 
 }
