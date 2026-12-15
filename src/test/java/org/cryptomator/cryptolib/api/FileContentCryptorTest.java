@@ -67,4 +67,21 @@ public class FileContentCryptorTest {
 		});
 	}
 
+	@ParameterizedTest(name = "ciphertextSize({0}) == undefined (overflow)")
+	@ValueSource(longs = {Long.MAX_VALUE, Long.MAX_VALUE - 1, 7378697629483820646L})
+	public void testCiphertextSizeOverflow(long cleartextSize) {
+		Assertions.assertThrows(IllegalArgumentException.class, () -> {
+			contentCryptor.ciphertextSize(cleartextSize);
+		});
+	}
+
+	@ParameterizedTest(name = "ciphertextSize({0}) == {1}")
+	@CsvSource(value = {
+			"7378697629483820640,9223372036854775800",
+			"1099511627776,1374389534720"
+	})
+	public void testCiphertextSizeLargeValues(long cleartextSize, long ciphertextSize) {
+		Assertions.assertEquals(ciphertextSize, contentCryptor.ciphertextSize(cleartextSize));
+	}
+
 }
