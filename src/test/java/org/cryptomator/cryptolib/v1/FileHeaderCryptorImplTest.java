@@ -68,6 +68,21 @@ public class FileHeaderCryptorImplTest {
 	}
 
 	@Test
+	@SuppressWarnings("deprecation")
+	public void testDecryptionAtNonZeroPosition() throws AuthenticationFailedException {
+		byte[] ciphertext = BaseEncoding.base64().decode("AAAAAAAAAAAAAAAAAAAAACNqP4ddv3Z2rUiiFJKEIIdTD4r7x0U2ualjtPHEy3OLzqdAPU1ga24VjC86+zlHN49BfMdzvHF3f9EE0LSnRLSsu6ps3IRcJg==");
+		ByteBuffer buf = ByteBuffer.allocate(10 + ciphertext.length + 5);
+		buf.position(10);
+		buf.put(ciphertext);
+		buf.position(10);
+		buf.limit(10 + ciphertext.length);
+
+		FileHeader header = headerCryptor.decryptHeader(buf);
+
+		Assertions.assertEquals(header.getReserved(), -1l);
+	}
+
+	@Test
 	public void testDecryptionWithTooShortHeader() {
 		ByteBuffer ciphertext = ByteBuffer.allocate(7);
 

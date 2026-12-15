@@ -83,11 +83,12 @@ class FileHeaderCryptorImpl implements FileHeaderCryptor {
 			throw new IllegalArgumentException("Malformed ciphertext header");
 		}
 		ByteBuffer buf = ciphertextHeaderBuf.duplicate();
+		int headerStart = buf.position();
 		byte[] nonce = new byte[FileHeaderImpl.NONCE_LEN];
-		buf.position(FileHeaderImpl.NONCE_POS);
+		buf.position(headerStart + FileHeaderImpl.NONCE_POS);
 		buf.get(nonce);
 		byte[] ciphertextAndTag = new byte[FileHeaderImpl.PAYLOAD_LEN + FileHeaderImpl.TAG_LEN];
-		buf.position(FileHeaderImpl.PAYLOAD_POS);
+		buf.position(headerStart + FileHeaderImpl.PAYLOAD_POS);
 		buf.get(ciphertextAndTag);
 
 		// FileHeaderImpl.Payload.SIZE + GCM_TAG_SIZE is required to fix a bug in Android API level pre 29, see https://issuetracker.google.com/issues/197534888 and #24
