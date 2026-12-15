@@ -126,6 +126,24 @@ public class MasterkeyFileAccessTest {
 			});
 		}
 
+		@Test
+		@DisplayName("load() oversized file")
+		public void testLoadOversized() {
+			InputStream in = new InputStream() {
+				private final byte[] prefix = "{\"scryptSalt\": \"".getBytes(UTF_8);
+				private int pos = 0;
+
+				@Override
+				public int read() {
+					return pos < prefix.length ? prefix[pos++] : 'A'; // endless base64 payload
+				}
+			};
+
+			Assertions.assertThrows(IOException.class, () -> {
+				masterkeyFileAccess.load(in, "asd");
+			});
+		}
+
 		@Nested
 		@DisplayName("load() with validator")
 		class LoadWithValidator {

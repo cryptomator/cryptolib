@@ -11,8 +11,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.Arrays;
 
 public class MasterkeyFileTest {
 
@@ -74,6 +76,55 @@ public class MasterkeyFileTest {
 		MasterkeyFile masterkeyFile = MasterkeyFile.read(new StringReader("{\"scryptSalt\": \"Zm9v\"}"));
 
 		Assertions.assertArrayEquals("foo".getBytes(), masterkeyFile.scryptSalt);
+	}
+
+	private static String spaces(int count) {
+		char[] chars = new char[count];
+		Arrays.fill(chars, ' ');
+		return new String(chars);
+	}
+
+	@Test
+	@DisplayName("read() accepts a file of exactly 64 KiB")
+	public void testReadFileAtSizeLimit() throws IOException {
+		String json = "{\"scryptSalt\": \"Zm9v\"}";
+		String padded = json + spaces(64 * 1024 - json.length());
+
+		MasterkeyFile masterkeyFile = MasterkeyFile.read(new StringReader(padded));
+
+		Assertions.assertArrayEquals("foo".getBytes(), masterkeyFile.scryptSalt);
+	}
+
+	@Test
+	@DisplayName("read() rejects a file exceeding 64 KiB")
+	public void testReadFileExceedingSizeLimit() {
+		String json = "{\"scryptSalt\": \"Zm9v\"}";
+		String padded = json + spaces(64 * 1024 - json.length() + 1);
+
+		Assertions.assertThrows(IOException.class, () -> MasterkeyFile.read(new StringReader(padded)));
+	}
+
+	@Test
+	@DisplayName("read() rejects an endless base64 field without exhausting memory")
+	public void testReadEndlessField() {
+		Reader endless = new Reader() {
+			private final char[] prefix = "{\"scryptSalt\": \"".toCharArray();
+			private int pos = 0;
+
+			@Override
+			public int read(char[] cbuf, int off, int len) {
+				for (int i = 0; i < len; i++) {
+					cbuf[off + i] = pos < prefix.length ? prefix[pos++] : 'A';
+				}
+				return len;
+			}
+
+			@Override
+			public void close() {
+			}
+		};
+
+		Assertions.assertThrows(IOException.class, () -> MasterkeyFile.read(endless));
 	}
 
 	@Test
