@@ -26,6 +26,9 @@ public class MasterkeyFile {
 			.registerTypeHierarchyAdapter(byte[].class, new MasterkeyFile.ByteArrayJsonAdapter()) //
 			.create();
 
+	// A valid masterkey file is well below 1 KiB. The limit keeps crafted files from exhausting memory before they are validated.
+	private static final int MAX_FILE_LENGTH = 64 * 1024;
+
 	@SerializedName("version")
 	public int version;
 
@@ -49,7 +52,7 @@ public class MasterkeyFile {
 
 	public static MasterkeyFile read(Reader reader) throws IOException {
 		try {
-			MasterkeyFile result = GSON.fromJson(reader, MasterkeyFile.class);
+			MasterkeyFile result = GSON.fromJson(new LimitedReader(reader, MAX_FILE_LENGTH), MasterkeyFile.class);
 			if (result == null) {
 				throw new IOException("JSON EOF");
 			} else {
@@ -78,6 +81,35 @@ public class MasterkeyFile {
 				&& encMasterKey != null
 				&& macMasterKey != null
 				&& versionMac != null;
+	}
+
+	private static class LimitedReader extends Reader {
+
+		private final Reader delegate;
+		private long remaining;
+
+		LimitedReader(Reader delegate, long limit) {
+			this.delegate = delegate;
+			this.remaining = limit;
+		}
+
+		@Override
+		public int read(char[] cbuf, int off, int len) throws IOException {
+			// request at most one char more than allowed, so exceeding the limit is detected
+			int n = delegate.read(cbuf, off, (int) Math.min(len, remaining + 1));
+			if (n > 0) {
+				remaining -= n;
+				if (remaining < 0) {
+					throw new IOException("Masterkey file too large");
+				}
+			}
+			return n;
+		}
+
+		@Override
+		public void close() throws IOException {
+			delegate.close();
+		}
 	}
 
 	private static class ByteArrayJsonAdapter extends TypeAdapter<byte[]> {
