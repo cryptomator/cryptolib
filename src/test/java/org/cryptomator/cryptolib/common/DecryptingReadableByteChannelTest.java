@@ -69,6 +69,17 @@ public class DecryptingReadableByteChannelTest {
 	}
 
 	@Test
+	public void testMalformedChunkIsReportedAsIOException() throws IOException, AuthenticationFailedException {
+		Mockito.doThrow(new IllegalArgumentException("Invalid ciphertext chunk size")).when(contentCryptor).decryptChunk(Mockito.any(ByteBuffer.class), Mockito.anyLong(), Mockito.any(FileHeader.class), Mockito.anyBoolean());
+		ReadableByteChannel src = Channels.newChannel(new ByteArrayInputStream("hhhhhTOPSECRET!TOPSECRET!".getBytes()));
+		ByteBuffer result = ByteBuffer.allocate(30);
+		try (DecryptingReadableByteChannel ch = new DecryptingReadableByteChannel(src, cryptor, true)) {
+			IOException e = Assertions.assertThrows(IOException.class, () -> ch.read(result));
+			Assertions.assertTrue(e.getCause() instanceof IllegalArgumentException);
+		}
+	}
+
+	@Test
 	public void testRandomAccessDecryption() throws IOException, AuthenticationFailedException {
 		ReadableByteChannel src = Channels.newChannel(new ByteArrayInputStream("TOPSECRET!".getBytes()));
 		ByteBuffer result = ByteBuffer.allocate(30);

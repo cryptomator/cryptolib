@@ -115,7 +115,11 @@ public class DecryptingReadableByteChannel implements ReadableByteChannel {
 			return false;
 		} else {
 			ciphertextChunk.flip();
-			cleartextChunk = cryptor.fileContentCryptor().decryptChunk(ciphertextChunk, chunk++, header, authenticate);
+			try {
+				cleartextChunk = cryptor.fileContentCryptor().decryptChunk(ciphertextChunk, chunk++, header, authenticate);
+			} catch (IllegalArgumentException e) {
+				throw new IOException("Malformed ciphertext chunk", e);
+			}
 			return true;
 		}
 	}
