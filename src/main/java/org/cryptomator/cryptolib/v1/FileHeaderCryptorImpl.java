@@ -92,21 +92,22 @@ class FileHeaderCryptorImpl implements FileHeaderCryptor {
 			throw new IllegalArgumentException("Malformed ciphertext header");
 		}
 		ByteBuffer buf = ciphertextHeaderBuf.duplicate();
+		int headerStart = buf.position();
 		byte[] nonce = new byte[FileHeaderImpl.NONCE_LEN];
-		buf.position(FileHeaderImpl.NONCE_POS);
+		buf.position(headerStart + FileHeaderImpl.NONCE_POS);
 		buf.get(nonce);
 		byte[] ciphertextPayload = new byte[FileHeaderImpl.PAYLOAD_LEN];
-		buf.position(FileHeaderImpl.PAYLOAD_POS);
+		buf.position(headerStart + FileHeaderImpl.PAYLOAD_POS);
 		buf.get(ciphertextPayload);
 		byte[] expectedMac = new byte[FileHeaderImpl.MAC_LEN];
-		buf.position(FileHeaderImpl.MAC_POS);
+		buf.position(headerStart + FileHeaderImpl.MAC_POS);
 		buf.get(expectedMac);
 
 		// check mac:
 		try (DestroyableSecretKey mk = masterkey.getMacKey();
 			 ObjectPool.Lease<Mac> mac = MacSupplier.HMAC_SHA256.keyed(mk)) {
 			ByteBuffer nonceAndCiphertextBuf = buf.duplicate();
-			nonceAndCiphertextBuf.position(FileHeaderImpl.NONCE_POS).limit(FileHeaderImpl.NONCE_POS + FileHeaderImpl.NONCE_LEN + FileHeaderImpl.PAYLOAD_LEN);
+			nonceAndCiphertextBuf.position(headerStart + FileHeaderImpl.NONCE_POS).limit(headerStart + FileHeaderImpl.NONCE_POS + FileHeaderImpl.NONCE_LEN + FileHeaderImpl.PAYLOAD_LEN);
 			mac.get().update(nonceAndCiphertextBuf);
 			byte[] calculatedMac = mac.get().doFinal();
 			if (!MessageDigest.isEqual(expectedMac, calculatedMac)) {
