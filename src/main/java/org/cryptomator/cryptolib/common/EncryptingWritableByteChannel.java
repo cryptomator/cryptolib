@@ -31,9 +31,10 @@ public class EncryptingWritableByteChannel implements WritableByteChannel {
 
 	@Override
 	public synchronized void close() throws IOException {
-		writeHeaderOnFirstWrite();
-		encryptAndFlushBuffer();
-		delegate.close();
+		try (WritableByteChannel d = delegate) {
+			writeHeaderOnFirstWrite();
+			encryptAndFlushBuffer();
+		}
 	}
 
 	@Override
