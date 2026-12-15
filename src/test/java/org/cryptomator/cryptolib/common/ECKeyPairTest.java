@@ -51,6 +51,11 @@ public class ECKeyPairTest {
 		}
 
 		@Test
+		public void testKeyPair() {
+			Assertions.assertSame(keyPair1, ecKeyPair.keyPair());
+		}
+
+		@Test
 		public void testGetPublicKey() {
 			Assertions.assertSame(keyPair1.getPublic(), ecKeyPair.getPublic());
 		}
@@ -112,6 +117,11 @@ public class ECKeyPairTest {
 		@Test
 		public void testGetPrivate() {
 			Assertions.assertThrows(IllegalStateException.class, ecKeyPair::getPrivate);
+		}
+
+		@Test
+		public void testKeyPair() {
+			Assertions.assertThrows(IllegalStateException.class, ecKeyPair::keyPair);
 		}
 
 		@Test

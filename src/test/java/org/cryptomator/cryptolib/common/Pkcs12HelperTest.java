@@ -13,11 +13,16 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.NoSuchAlgorithmException;
+import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
+import java.time.Instant;
+import java.time.Period;
 
 public class Pkcs12HelperTest {
 
@@ -48,6 +53,31 @@ public class Pkcs12HelperTest {
 			char[] passphrase = "topsecret".toCharArray();
 			Assertions.assertDoesNotThrow(() -> {
 				Pkcs12Helper.exportTo(keyPair, out, passphrase, "SHA256withECDSA");
+			});
+		}
+	}
+
+	@Test
+	@DisplayName("attempt import of PKCS12 file without certificate entry")
+	public void testImportWithoutCertificateEntry() throws GeneralSecurityException, IOException {
+		char[] passphrase = "topsecret".toCharArray();
+		KeyPair keyPair = KeyPairGenerator.getInstance("EC").generateKeyPair();
+		X509Certificate cert = X509CertBuilder.init(keyPair, "SHA256withECDSA") //
+				.withIssuer("CN=Test") //
+				.withSubject("CN=Test") //
+				.withNotBefore(Instant.now()) //
+				.withNotAfter(Instant.now().plus(Period.ofDays(1))) //
+				.build();
+		KeyStore keyStore = KeyStore.getInstance("PKCS12");
+		keyStore.load(null, passphrase);
+		keyStore.setKeyEntry("key", keyPair.getPrivate(), passphrase, new X509Certificate[]{cert});
+		try (OutputStream out = Files.newOutputStream(p12File, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW)) {
+			keyStore.store(out, passphrase);
+		}
+
+		try (InputStream in = Files.newInputStream(p12File, StandardOpenOption.READ)) {
+			Assertions.assertThrows(Pkcs12Exception.class, () -> {
+				Pkcs12Helper.importFrom(in, passphrase);
 			});
 		}
 	}
