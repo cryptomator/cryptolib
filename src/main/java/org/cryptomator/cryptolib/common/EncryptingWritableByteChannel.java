@@ -31,9 +31,10 @@ public class EncryptingWritableByteChannel implements WritableByteChannel {
 
 	@Override
 	public synchronized void close() throws IOException {
-		writeHeaderOnFirstWrite();
-		encryptAndFlushBuffer();
-		delegate.close();
+		try (WritableByteChannel d = delegate) {
+			writeHeaderOnFirstWrite();
+			encryptAndFlushBuffer();
+		}
 	}
 
 	@Override
@@ -51,7 +52,7 @@ public class EncryptingWritableByteChannel implements WritableByteChannel {
 
 	private void writeHeaderOnFirstWrite() throws IOException {
 		if (firstWrite) {
-			delegate.write(cryptor.fileHeaderCryptor().encryptHeader(header));
+			writeFully(cryptor.fileHeaderCryptor().encryptHeader(header));
 		}
 		firstWrite = false;
 	}
@@ -59,8 +60,16 @@ public class EncryptingWritableByteChannel implements WritableByteChannel {
 	private void encryptAndFlushBuffer() throws IOException {
 		cleartextBuffer.flip();
 		ByteBuffer ciphertextBuffer = cryptor.fileContentCryptor().encryptChunk(cleartextBuffer, chunkNumber++, header);
-		delegate.write(ciphertextBuffer);
+		writeFully(ciphertextBuffer);
 		cleartextBuffer.clear();
+	}
+
+	private void writeFully(ByteBuffer buffer) throws IOException {
+		while (buffer.hasRemaining()) {
+			if (delegate.write(buffer) == 0) {
+				throw new IOException("Delegate channel did not accept any bytes. Non-blocking channels are not supported.");
+			}
+		}
 	}
 
 }

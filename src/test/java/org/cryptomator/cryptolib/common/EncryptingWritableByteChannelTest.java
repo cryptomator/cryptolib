@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.WritableByteChannel;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -54,6 +55,86 @@ public class EncryptingWritableByteChannelTest {
 		}
 		dstFile.flip();
 		Assertions.assertEquals("hhhhh<HELLO WORL><D 1HELLO W><ORLD 2>", UTF_8.decode(dstFile).toString());
+	}
+
+	@Test
+	public void testEncryptionWithShortWrites() throws IOException {
+		WritableByteChannel shortWritingChannel = new WritableByteChannel() {
+			@Override
+			public int write(ByteBuffer src) throws IOException {
+				int len = Math.min(src.remaining(), 3);
+				ByteBuffer slice = src.slice();
+				slice.limit(len);
+				int written = dstFileChannel.write(slice);
+				src.position(src.position() + written);
+				return written;
+			}
+
+			@Override
+			public boolean isOpen() {
+				return dstFileChannel.isOpen();
+			}
+
+			@Override
+			public void close() throws IOException {
+				dstFileChannel.close();
+			}
+		};
+		try (EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(shortWritingChannel, cryptor)) {
+			ch.write(UTF_8.encode("hello world 1"));
+			ch.write(UTF_8.encode("hello world 2"));
+		}
+		dstFile.flip();
+		Assertions.assertEquals("hhhhh<HELLO WORL><D 1HELLO W><ORLD 2>", UTF_8.decode(dstFile).toString());
+	}
+
+	@Test
+	public void testEncryptionWithZeroByteWrites() {
+		WritableByteChannel zeroWritingChannel = new WritableByteChannel() {
+			@Override
+			public int write(ByteBuffer src) {
+				return 0;
+			}
+
+			@Override
+			public boolean isOpen() {
+				return true;
+			}
+
+			@Override
+			public void close() {
+			}
+		};
+		EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(zeroWritingChannel, cryptor);
+		Assertions.assertThrows(IOException.class, () -> ch.write(UTF_8.encode("hello world 1")));
+	}
+
+	@Test
+	public void testCloseClosesDelegateWhenFlushFails() {
+		AtomicBoolean delegateClosed = new AtomicBoolean();
+		IOException closeException = new IOException("close failed");
+		WritableByteChannel zeroWritingChannel = new WritableByteChannel() {
+			@Override
+			public int write(ByteBuffer src) {
+				return 0;
+			}
+
+			@Override
+			public boolean isOpen() {
+				return !delegateClosed.get();
+			}
+
+			@Override
+			public void close() throws IOException {
+				delegateClosed.set(true);
+				throw closeException;
+			}
+		};
+		EncryptingWritableByteChannel ch = new EncryptingWritableByteChannel(zeroWritingChannel, cryptor);
+		IOException e = Assertions.assertThrows(IOException.class, ch::close);
+		Assertions.assertTrue(delegateClosed.get());
+		Assertions.assertNotSame(closeException, e);
+		Assertions.assertArrayEquals(new Throwable[]{closeException}, e.getSuppressed());
 	}
 
 	@Test
