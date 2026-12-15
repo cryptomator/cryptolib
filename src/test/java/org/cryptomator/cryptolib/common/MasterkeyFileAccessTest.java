@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
@@ -26,6 +27,8 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.core.IsEqual.equalTo;
@@ -358,6 +361,29 @@ public class MasterkeyFileAccessTest {
 		}
 
 		@Test
+		@DisplayName("wipes the salt and pepper buffer if key derivation fails")
+		public void testUnlockWipesSaltAndPepperOnFailure() {
+			MasterkeyFileAccess pepperedAccess = new MasterkeyFileAccess(new byte[]{0x01, 0x02, 0x03, 0x04}, RANDOM_MOCK);
+			keyFile.scryptCostParam = MasterkeyFileValidator.DEFAULT_MAX_SCRYPT_COST_PARAM << 1; // rejected by Scrypt
+			List<byte[]> salts = new ArrayList<>();
+			try (MockedStatic<Scrypt> scrypt = Mockito.mockStatic(Scrypt.class, invocation -> {
+				if (invocation.getMethod().getName().equals("scrypt")) {
+					salts.add(invocation.getArgument(1));
+				}
+				return invocation.callRealMethod();
+			})) {
+				Assertions.assertThrows(IllegalArgumentException.class, () -> {
+					pepperedAccess.unlock(keyFile, "asd");
+				});
+			}
+
+			Assertions.assertFalse(salts.isEmpty());
+			for (byte[] salt : salts) {
+				Assertions.assertArrayEquals(new byte[8 + 4], salt, "salt and pepper buffer not wiped");
+			}
+		}
+
+		@Test
 		@DisplayName("with invalid password")
 		public void testUnlockWithIncorrectPassword() {
 			Assertions.assertThrows(InvalidPassphraseException.class, () -> {
@@ -393,6 +419,47 @@ public class MasterkeyFileAccessTest {
 			Assertions.assertArrayEquals(BaseEncoding.base64().decode("mM+qoQ+o0qvPTiDAZYt+flaC3WbpNAx1sTXaUzxwpy0M9Ctj6Tih/Q=="), keyFile.encMasterKey);
 			Assertions.assertArrayEquals(BaseEncoding.base64().decode("mM+qoQ+o0qvPTiDAZYt+flaC3WbpNAx1sTXaUzxwpy0M9Ctj6Tih/Q=="), keyFile.macMasterKey);
 			Assertions.assertArrayEquals(BaseEncoding.base64().decode("iUmRRHITuyJsJbVNqGNw+82YQ4A3Rma7j/y1v0DCVLA="), keyFile.versionMac);
+		}
+
+		@Test
+		@DisplayName("destroys the subkey copies obtained from the masterkey")
+		public void testLockDestroysSubkeyCopies() {
+			List<DestroyableSecretKey> copies = new ArrayList<>();
+			Masterkey recordingKey = Mockito.mock(Masterkey.class, Mockito.withSettings().spiedInstance(key).defaultAnswer(invocation -> {
+				Object result = invocation.callRealMethod();
+				String method = invocation.getMethod().getName();
+				if (method.equals("getEncKey") || method.equals("getMacKey")) {
+					copies.add((DestroyableSecretKey) result);
+				}
+				return result;
+			}));
+
+			masterkeyFileAccess.lock(recordingKey, "asd", 3, 2);
+
+			Assertions.assertTrue(copies.size() >= 2);
+			for (DestroyableSecretKey copy : copies) {
+				Assertions.assertTrue(copy.isDestroyed(), "subkey copy not destroyed");
+			}
+		}
+
+		@Test
+		@DisplayName("wipes the salt and pepper buffer after key derivation")
+		public void testLockWipesSaltAndPepper() {
+			MasterkeyFileAccess pepperedAccess = new MasterkeyFileAccess(new byte[]{0x01, 0x02, 0x03, 0x04}, RANDOM_MOCK);
+			List<byte[]> salts = new ArrayList<>();
+			try (MockedStatic<Scrypt> scrypt = Mockito.mockStatic(Scrypt.class, invocation -> {
+				if (invocation.getMethod().getName().equals("scrypt")) {
+					salts.add(invocation.getArgument(1));
+				}
+				return invocation.callRealMethod();
+			})) {
+				pepperedAccess.lock(key, "asd", 3, 2);
+			}
+
+			Assertions.assertFalse(salts.isEmpty());
+			for (byte[] salt : salts) {
+				Assertions.assertArrayEquals(new byte[8 + 4], salt, "salt and pepper buffer not wiped");
+			}
 		}
 
 		@Test
